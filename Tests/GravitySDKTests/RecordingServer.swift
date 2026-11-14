@@ -10,6 +10,8 @@ final class RecordingServer: @unchecked Sendable {
         let body: [String: Any]
         /// Exact request body bytes as received on the wire.
         var rawBody = Data()
+        var method: String = ""
+        var headers: [String: String] = [:]
     }
 
     struct Response {
@@ -184,7 +186,11 @@ final class RecordingServer: @unchecked Sendable {
         let path = parts.count > 1 ? String(parts[1]) : ""
         let bodyData = buffer[headerEnd.upperBound..<(headerEnd.upperBound + contentLength)]
         let body = (try? JSONSerialization.jsonObject(with: Data(bodyData))) as? [String: Any] ?? [:]
-        return Request(path: path, body: body, rawBody: Data(bodyData))
+        let headers = lines.dropFirst().reduce(into: [String: String]()) { result, line in
+            let pair = line.split(separator: ":", maxSplits: 1)
+            if pair.count == 2 { result[pair[0].lowercased()] = pair[1].trimmingCharacters(in: .whitespaces) }
+        }
+        return Request(path: path, body: body, rawBody: Data(bodyData), method: parts.first.map(String.init) ?? "", headers: headers)
     }
 
     private func respond(_ connection: NWConnection, request: Request) {

@@ -9,6 +9,7 @@ public typealias GravityLogListener = @Sendable (LogLevel, String) -> Void
 
 
 public class GravitySDK {
+    internal let chooseInstanceID = UUID()
     internal let apiKey: String
     internal let section: String
     private let gravityEventCallback: GravityEventCallback?
@@ -61,9 +62,11 @@ public class GravitySDK {
         uiSettings: UISettings?,
         inAppPreparation: InAppPreparation? = nil,
         visibleImpressionStore: VisibleImpressionStore? = nil,
-        presentationTiming: PresentationTiming = PresentationTiming()
+        presentationTiming: PresentationTiming = PresentationTiming(),
+        repository: GravityRepository = .instance
     ) {
         self.presentationTiming = presentationTiming
+        self.repository = repository
         self.apiKey = apiKey
         self.section = section
         let store = visibleImpressionStore ?? Self.impressionStore(apiKey: apiKey, section: section)
@@ -186,8 +189,11 @@ public class GravitySDK {
         if configurationChanged { nextEventQueue.markConfigurationChange() }
         previous?.presentationGate.scoped {
             previous?.presentationGate.reset()
-            previous?.repository.sessionManager.invalidate()
+            // Reject old choose configurations before session invalidation wakes waiters.
+            previous?.repository.invalidateChooseInstance(nextInstanceID: next.chooseInstanceID)
+            previous?.repository.sessionManager.invalidateInstance()
         }
+        if previous?.repository !== next.repository { next.repository.invalidateChooseInstance(nextInstanceID: next.chooseInstanceID) }
         _instance = next
         // A concurrent setOptions now either targets next or is visible in this snapshot.
         let config = SdkConfiguration.shared.snapshot
@@ -309,7 +315,7 @@ public class GravitySDK {
     }
     private var presentationLockListener: ((Bool) -> Void)?
 
-    private let repository = GravityRepository.instance
+    private let repository: GravityRepository
     private let contentEventService = ContentEventService.instance
     private let productEventService = ProductEventService.instance
 
@@ -349,6 +355,7 @@ public class GravitySDK {
                 presentationGate.reset()
                 presentationRevision.invalidate()
                 repository.sessionManager.invalidate()
+                repository.invalidatePendingPresentations()
             }
             _user = User(custom: userId, ses: sessionId)
         }
@@ -377,6 +384,7 @@ public class GravitySDK {
     /// Available before initialization.
     public func resetUser() async throws {
         try presentationGate.scoped {
+            defer { repository.invalidatePendingPresentations() }
             try eventIdentityLifetime.end {
                 _user = nil
                 presentationGate.reset()
@@ -400,6 +408,7 @@ public class GravitySDK {
             throw GravityUserIdError.invalidUserId
         }
         try presentationGate.scoped {
+            defer { repository.invalidatePendingPresentations() }
             try eventIdentityLifetime.end {
                 _user = nil
                 presentationGate.reset()
@@ -685,7 +694,14 @@ public class GravitySDK {
         pageContext: PageContext,
         rules: [RtRule]? = nil
     ) async -> ContentResponse? {
-        await getContentBySelectorWithDetails(selector: selector, pageContext: pageContext, rules: rules)?.data
+        guard checkInitialized() else { return nil }
+        let (requestUser, generation) = identitySnapshot()
+        let config = SdkConfiguration.shared.snapshot
+        guard let response = await repository.chooseBySelector(selector: selector, options: config.options,
+            contentSettings: config.contentSettings, customerUser: requestUser, pageContext: pageContext,
+            identityGeneration: generation, rules: rules, configuration: repository.configuration(for: self)), repository.sessionManager.isCurrent(generation) else { return nil }
+        await sendContentLoaded(response)
+        return repository.sessionManager.isCurrent(generation) ? response : nil
     }
 
     /// Same as `getContentBySelector`, plus the raw JSON of the same response,
@@ -707,7 +723,8 @@ public class GravitySDK {
                 customerUser: requestUser,
                 pageContext: pageContext,
                 identityGeneration: identityGeneration,
-                rules: rules
+                rules: rules,
+                configuration: repository.configuration(for: self)
             )
         else { return nil }
 
@@ -735,7 +752,8 @@ public class GravitySDK {
                 customerUser: requestUser,
                 pageContext: pageContext,
                 identityGeneration: identityGeneration,
-                rules: rules
+                rules: rules,
+                configuration: repository.configuration(for: self)
             )
         else { return nil }
 
@@ -992,7 +1010,9 @@ public class GravitySDK {
         _ pageContext: PageContext,
         rules: [RtRule]? = nil
     ) async -> ContentResponse? {
-        await getContentByCampaignIdWithDetails(campaignId, pageContext, rules: rules)?.data
+        let (requestUser, generation) = identitySnapshot()
+        return await fetchCampaignContent(campaignId, pageContext, requestUser: requestUser,
+                                          identityGeneration: generation, rules: rules, presentation: false)
     }
 
     /// Same as `getContentByCampaignId`, plus the raw JSON of the same response,
@@ -1013,8 +1033,22 @@ public class GravitySDK {
         requestUser: User?,
         identityGeneration: UInt64
     ) async -> ContentResponse? {
-        await getContentByCampaignIdWithDetails(campaignId, pageContext,
-            requestUser: requestUser, identityGeneration: identityGeneration)?.data
+        await fetchCampaignContent(campaignId, pageContext, requestUser: requestUser,
+                                   identityGeneration: identityGeneration, rules: nil, presentation: true)
+    }
+
+    private func fetchCampaignContent(
+        _ campaignId: String, _ pageContext: PageContext, requestUser: User?,
+        identityGeneration: UInt64, rules: [RtRule]?, presentation: Bool
+    ) async -> ContentResponse? {
+        guard checkInitialized() else { return nil }
+        let config = SdkConfiguration.shared.snapshot
+        guard let response = await repository.chooseByCampaignId(campaignId: campaignId, options: config.options,
+            contentSettings: config.contentSettings, customerUser: requestUser, pageContext: pageContext,
+            identityGeneration: identityGeneration, rules: rules, presentation: presentation, configuration: repository.configuration(for: self)),
+            repository.sessionManager.isCurrent(identityGeneration) else { return nil }
+        await sendContentLoaded(response)
+        return repository.sessionManager.isCurrent(identityGeneration) ? response : nil
     }
 
     private func getContentByCampaignIdWithDetails(
@@ -1036,7 +1070,8 @@ public class GravitySDK {
                 customerUser: requestUser,
                 pageContext: pageContext,
                 identityGeneration: identityGeneration,
-                rules: rules
+                rules: rules,
+                configuration: repository.configuration(for: self)
             )
         else { return nil }
 

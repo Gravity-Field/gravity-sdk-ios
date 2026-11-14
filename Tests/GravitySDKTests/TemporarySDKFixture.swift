@@ -16,10 +16,11 @@ final class TemporarySDKFixture {
     }
 
     @discardableResult
-    func initialize(callback: GravityEventCallback? = nil) -> GravitySDK {
+    func initialize(callback: GravityEventCallback? = nil, repository: GravityRepository = .instance,
+                    proxyUrl: String? = nil, logListener: GravityLogListener? = nil) -> GravitySDK {
         let store = VisibleImpressionStore(fileURL: root.appendingPathComponent("queue.json"))
         let sdk = GravitySDK(apiKey: apiKey, section: section, gravityEventCallback: callback,
-            productViewBuilder: nil, productFilter: nil, uiSettings: nil, visibleImpressionStore: store)
+            productViewBuilder: nil, productFilter: nil, uiSettings: nil, visibleImpressionStore: store, repository: repository)
         sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: root.appendingPathComponent("events.json"), apiKey: apiKey)
         if !forcesForeground {
             forcesForeground = true
@@ -29,6 +30,8 @@ final class TemporarySDKFixture {
             Self.foregroundLock.unlock()
         }
         GravitySDK.initialForegroundForTests = true
+        if let proxyUrl { sdk.proxyUrl = proxyUrl }
+        sdk.logListener = logListener
         GravitySDK.initialize(sdk)
         return sdk
     }

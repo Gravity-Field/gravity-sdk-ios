@@ -33,13 +33,16 @@ internal final class SessionManager {
         let generation: UInt64
         let user: User
         fileprivate let identityGeneration: UInt64
+        fileprivate let instanceGeneration: UInt64
         fileprivate let initializer: UUID?
+        fileprivate var allowsAdoption = true
     }
 
     /// The identity known when a visit/event was raised, before its Task starts.
     struct Snapshot {
         let generation: UInt64
         fileprivate let identityGeneration: UInt64
+        fileprivate let instanceGeneration: UInt64
         let user: User
     }
 
@@ -48,6 +51,7 @@ internal final class SessionManager {
     private var version: UInt64 = 0
     // Only reset/restore replace the device's anonymous identity.
     private var identityVersion: UInt64 = 0
+    private var instanceVersion: UInt64 = 0
     private var uid: String?
     private var session: String?
     private var uidOnDisk = false
@@ -69,6 +73,7 @@ internal final class SessionManager {
     }
 
     var generation: UInt64 { scoped { version } }
+    var parkedRequestCount: Int { scoped { waiters.count } }
     func isCurrent(_ generation: UInt64) -> Bool { scoped { version == generation } }
 
     func setListener(_ listener: ((String?) -> Void)?) { scoped { self.listener = listener } }
@@ -89,6 +94,24 @@ internal final class SessionManager {
     /// its UID still belongs to this device until reset/restore changes identity.
     func invalidate() { scoped { invalidateContentLocked() } }
 
+    func invalidateInstance() {
+        scoped {
+            instanceVersion &+= 1
+            // A dispatched anonymous initializer still belongs to this device.
+            invalidateContentLocked()
+        }
+    }
+
+    /// A content lease captured before setUser may still send independently,
+    /// but only a POST dispatched before that change may adopt its device UID.
+    func dispatched(_ request: Request) -> Request {
+        scoped {
+            var sent = request
+            sent.allowsAdoption = request.generation == version
+            return sent
+        }
+    }
+
     private func invalidateContentLocked() {
         version &+= 1
         releaseWaiters()
@@ -102,7 +125,7 @@ internal final class SessionManager {
 
     func snapshot(customUser: User?, generation: UInt64? = nil) -> Snapshot {
         scoped {
-            Snapshot(generation: generation ?? version, identityGeneration: identityVersion,
+            Snapshot(generation: generation ?? version, identityGeneration: identityVersion, instanceGeneration: instanceVersion,
                      user: customUser ?? User(uid: uid, ses: session))
         }
     }
@@ -177,16 +200,34 @@ internal final class SessionManager {
         })
     }
 
-    func beginRequest(customUser: User?, generation: UInt64, raisedIdentity: Snapshot? = nil) async throws -> Request {
+    func beginRequest(customUser: User?, generation: UInt64, raisedIdentity: Snapshot? = nil, preserveSnapshot: Bool = false) async throws -> Request {
         while true {
             try Task.checkCancellation()
+            var parkedStale = false
             let result: Request? = try scoped {
                 // Content requests may stop before sending. Analytics must be sent
                 // even if their content generation is no longer current.
                 guard raisedIdentity != nil || generation == version else { throw CancellationError() }
+                // An old instance's content request is rejected by its batch configuration; it
+                // never waits for the replacement's session. Analytics keep the session gate.
+                if preserveSnapshot, let raised = raisedIdentity, raised.instanceGeneration != instanceVersion {
+                    return Request(generation: raised.generation, user: customUser ?? raised.user,
+                                   identityGeneration: raised.identityGeneration, instanceGeneration: raised.instanceGeneration, initializer: nil)
+                }
+                if preserveSnapshot, let raised = raisedIdentity, raised.generation != version {
+                    // Like Flutter: a content request that went stale before sending keeps its own
+                    // custom user; a session-user request waits for a session being opened and goes
+                    // with the current session, or with its captured user when there is none (after
+                    // resetUser). The POST is not current, so it never adopts (`dispatched`).
+                    if customUser == nil, initializer != nil { parkedStale = true; return nil }
+                    let user = customUser ?? (session != nil ? User(uid: uid, ses: session) : raised.user)
+                    return Request(generation: raised.generation, user: user,
+                                   identityGeneration: raised.identityGeneration, instanceGeneration: raised.instanceGeneration, initializer: nil)
+                }
                 if let customUser {
                     return Request(generation: generation, user: customUser,
                                    identityGeneration: raisedIdentity?.identityGeneration ?? identityVersion,
+                                   instanceGeneration: raisedIdentity?.instanceGeneration ?? instanceVersion,
                                    initializer: nil)
                 }
                 if let raised = raisedIdentity, raised.identityGeneration != identityVersion,
@@ -197,23 +238,25 @@ internal final class SessionManager {
                     let ses = known.ses ?? (known.uid == uid ? session : nil)
                     let owner = User(uid: known.uid, custom: known.custom, ses: ses, attributes: known.attributes)
                     return Request(generation: generation, user: owner,
-                                   identityGeneration: raised.identityGeneration, initializer: nil)
+                                   identityGeneration: raised.identityGeneration, instanceGeneration: raised.instanceGeneration, initializer: nil)
                 }
                 guard initializer == nil else { return nil }
                 let owner = session == nil ? UUID() : nil
                 initializer = owner
                 return Request(generation: generation, user: User(uid: uid, ses: session),
-                               identityGeneration: identityVersion, initializer: owner)
+                               identityGeneration: identityVersion, instanceGeneration: raisedIdentity?.instanceGeneration ?? instanceVersion, initializer: owner)
             }
             if let result { return result }
+            // A stale content request only waits for the session being opened (see above).
             await waitForInitializer(generation: raisedIdentity == nil ? generation : nil,
-                identityGeneration: raisedIdentity?.user.uid == nil ? nil : raisedIdentity?.identityGeneration)
+                identityGeneration: parkedStale || raisedIdentity?.user.uid == nil ? nil : raisedIdentity?.identityGeneration)
         }
     }
 
     func accept(_ user: User?, for request: Request) throws {
         try scoped {
-            guard request.identityGeneration == identityVersion, request.user.custom == nil else { return }
+            guard request.identityGeneration == identityVersion,
+                  request.user.custom == nil, request.allowsAdoption else { return }
             session = user?.ses ?? session
             if let value = user?.uid, !value.isEmpty {
                 let changed = uid != value

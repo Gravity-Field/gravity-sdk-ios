@@ -127,9 +127,24 @@ final class ChooseRulesTests: XCTestCase {
     func testConcurrentCallsWithDifferentRulesGetTheirOwnResults() async throws {
         try await withServer { sdk, server in
             server.setResponseHandler { [self] request in
-                guard request.path == "/choose", let tag = ruleTag(request) else { return .init(json: ["data": []]) }
-                // The first-sent filter answers last, so a crossed or shared reply would show.
-                return .init(json: ["data": content(tag)], delay: tag.hasSuffix("-slow") ? 0.4 : 0)
+                guard request.path == "/choose", let items = request.body["data"] as? [[String: Any]] else { return .init(json: ["data": []]) }
+                let campaigns = items.flatMap { item -> [[String: Any]] in
+                    let single = RecordingServer.Request(path: request.path, body: ["data": [item]])
+                    guard let tag = ruleTag(single) else { return [] }
+                    var result = content(tag)[0]
+                    result["selector"] = item["selector"]
+                    if let campaignId = item["campaignId"] as? String,
+                       var payload = result["payload"] as? [[String: Any]] {
+                        payload[0]["campaignId"] = campaignId
+                        result["payload"] = payload
+                    }
+                    return [result]
+                }
+                // Echo every batched item; slow waves answer after fast ones.
+                let slow = items.contains { item in
+                    ruleTag(.init(path: request.path, body: ["data": [item]]))?.hasSuffix("-slow") == true
+                }
+                return .init(json: ["data": campaigns], delay: slow ? 0.4 : 0)
             }
             async let a = sdk.getContentBySelector(selector: "s", pageContext: page, rules: tagRules("a-slow"))
             async let b = sdk.getContentBySelector(selector: "s", pageContext: page, rules: tagRules("b"))
@@ -140,7 +155,11 @@ final class ChooseRulesTests: XCTestCase {
             let results = await [a, b, c?.data, d, e, f]
             let ids = results.map { $0?.data.first?.payload.first?.contents.first?.contentId }
             XCTAssertEqual(ids, ["a-slow", "b", "c-slow", "d", "e-slow", "f"])
-            XCTAssertEqual(Set(server.recorded.filter { $0.path == "/choose" }.compactMap(ruleTag)),
+            XCTAssertEqual(Set(server.recorded.filter { $0.path == "/choose" }.flatMap { request in
+                (request.body["data"] as? [[String: Any]] ?? []).compactMap { item in
+                    ruleTag(.init(path: request.path, body: ["data": [item]]))
+                }
+            }),
                            ["a-slow", "b", "c-slow", "d", "e-slow", "f"])
         }
     }

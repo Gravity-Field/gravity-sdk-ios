@@ -16,6 +16,12 @@ public struct ContentSettings: Codable, Sendable {
         case skusOnly, fields
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(skusOnly, forKey: .skusOnly)
+        try container.encode(fields, forKey: .fields)
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         skusOnly = try container.decodeIfPresent(Bool.self, forKey: .skusOnly) ?? false

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Compatible pending content requests are combined into one /choose request and deduplicated; each caller still gets its own result.
+- Content requests already sent keep their user and session across a repeated initialize or identity change.
+
 ## 1.4.0
 
 - Added an offline event queue: events that could not be sent are stored and delivered once the connection is restored.

@@ -1,0 +1,2089 @@
+{
+  "schema_version": 1,
+  "feature": "choose_batching",
+  "defaults": {
+    "batch_delay_ms": 10,
+    "session": "warm",
+    "generation": 1,
+    "is_session_user": true,
+    "user": {
+      "uid": "u",
+      "ses": "s"
+    },
+    "context": {
+      "type": "OTHER",
+      "data": [],
+      "location": "/wire",
+      "lng": null,
+      "pageNumber": null,
+      "referrer": null,
+      "utm": null,
+      "attributes": {
+        "app_version": "1.0.0+1",
+        "sdk_version": "fixture",
+        "app_platform": "fixture"
+      }
+    },
+    "options": {
+      "isReturnCounter": false,
+      "isReturnUserInfo": false,
+      "isReturnAnalyticsMetadata": false,
+      "isImplicitPageview": false,
+      "isImplicitImpression": true,
+      "isBuildEngagementUrl": true
+    },
+    "item_option": {
+      "skusOnly": false,
+      "fields": null
+    }
+  },
+  "samples": [
+    {
+      "method": "POST",
+      "path": "/choose",
+      "request": {
+        "sec": "fixture-section",
+        "device": {
+          "ua": "fixture-ua",
+          "id": "fixture-device"
+        },
+        "user": {
+          "uid": "u",
+          "ses": "s"
+        },
+        "ctx": {
+          "type": "OTHER",
+          "data": [],
+          "location": "/wire",
+          "lng": null,
+          "pageNumber": null,
+          "referrer": null,
+          "utm": null,
+          "attributes": {
+            "app_version": "1.0.0+1",
+            "sdk_version": "fixture",
+            "app_platform": "fixture"
+          }
+        },
+        "options": {
+          "isReturnCounter": false,
+          "isReturnUserInfo": false,
+          "isReturnAnalyticsMetadata": false,
+          "isImplicitPageview": false,
+          "isImplicitImpression": true,
+          "isBuildEngagementUrl": true
+        },
+        "data": [
+          {
+            "selector": "hero",
+            "option": {
+              "skusOnly": false,
+              "fields": null
+            }
+          },
+          {
+            "campaignId": "007",
+            "option": {
+              "skusOnly": true,
+              "fields": [
+                "sku"
+              ]
+            },
+            "rules": []
+          }
+        ]
+      },
+      "response": {
+        "user": {
+          "uid": "server-uid",
+          "ses": "server-ses"
+        },
+        "data": [
+          {
+            "payload": [
+              {
+                "campaignId": "007",
+                "experienceId": "exp",
+                "variationId": "var",
+                "decisionId": "dec",
+                "contents": []
+              }
+            ]
+          },
+          {
+            "payload": [
+              {
+                "campaignId": "camp-hero",
+                "experienceId": "exp",
+                "variationId": "var",
+                "decisionId": "dec",
+                "contents": []
+              }
+            ],
+            "selector": "hero"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "campaign_ids_by_request": {
+          "hero": [
+            "camp-hero"
+          ],
+          "007": [
+            "007"
+          ]
+        }
+      },
+      "id": "CHOOSE-SAMPLE-001",
+      "scenarioIds": [
+        "A-002"
+      ]
+    }
+  ],
+  "vectors": [
+    {
+      "name": "non_sliding_10ms_window",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 9,
+            "selector": "b"
+          }
+        ],
+        "clock_checkpoints_ms": [
+          9,
+          10
+        ]
+      },
+      "expectedOutcome": {
+        "post_count_at_9ms": 0,
+        "post_count_at_10ms": 1,
+        "post_data_identifiers": [
+          [
+            "sel:a",
+            "sel:b"
+          ]
+        ]
+      },
+      "id": "CHOOSE-001",
+      "scenarioIds": [
+        "A-001"
+      ]
+    },
+    {
+      "name": "pending_dedup",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "a2",
+            "at_ms": 1,
+            "selector": "a"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "post_data_identifiers": [
+          [
+            "sel:a"
+          ]
+        ],
+        "same_result_requests": [
+          "a",
+          "a2"
+        ]
+      },
+      "id": "CHOOSE-002",
+      "scenarioIds": [
+        "A-003"
+      ]
+    },
+    {
+      "name": "object_order_is_not_semantic",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "context_patch": {
+              "attributes": {
+                "x": 1,
+                "y": 2
+              }
+            }
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "a",
+            "context_patch": {
+              "attributes": {
+                "y": 2,
+                "x": 1
+              }
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "dedup_groups": [
+          [
+            "a",
+            "b"
+          ]
+        ]
+      },
+      "id": "CHOOSE-003",
+      "scenarioIds": [
+        "A-004"
+      ]
+    },
+    {
+      "name": "context_split",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b",
+            "context_patch": {
+              "location": "/other"
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "post_data_identifiers": [
+          [
+            "sel:a"
+          ],
+          [
+            "sel:b"
+          ]
+        ],
+        "post_order": "unordered"
+      },
+      "id": "CHOOSE-004",
+      "scenarioIds": [
+        "A-005"
+      ]
+    },
+    {
+      "name": "typed_identifiers",
+      "input": {
+        "requests": [
+          {
+            "request_id": "s",
+            "at_ms": 0,
+            "selector": "101"
+          },
+          {
+            "request_id": "c",
+            "at_ms": 0,
+            "campaignId": "101"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "101",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ]
+            },
+            {
+              "payload": [
+                {
+                  "campaignId": "other",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "101"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "campaign_ids_by_request": {
+          "s": [
+            "other"
+          ],
+          "c": [
+            "101"
+          ]
+        }
+      },
+      "id": "CHOOSE-005",
+      "scenarioIds": [
+        "A-006"
+      ]
+    },
+    {
+      "name": "exact_string_5",
+      "input": {
+        "identifier_value": "101",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "101",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-006",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_6",
+      "input": {
+        "identifier_value": "1e3",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "1e3",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-007",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_7",
+      "input": {
+        "identifier_value": "-0",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "-0",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-008",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_8",
+      "input": {
+        "identifier_value": "true",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "true",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-009",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_9",
+      "input": {
+        "identifier_value": "false",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "false",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-010",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_10",
+      "input": {
+        "identifier_value": "null",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "null",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-011",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_11",
+      "input": {
+        "identifier_value": "",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-012",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_12",
+      "input": {
+        "identifier_value": "007",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "007",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-013",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_13",
+      "input": {
+        "identifier_value": "18446744073709551616",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "18446744073709551616",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-014",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_14",
+      "input": {
+        "identifier_value": "a\"b",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "a\"b",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-015",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_15",
+      "input": {
+        "identifier_value": "{\"x\":1}",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "{\"x\":1}",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-016",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "exact_string_16",
+      "input": {
+        "identifier_value": "[1]",
+        "fields": [
+          "selector",
+          "group",
+          "campaignId"
+        ],
+        "modes": [
+          "single",
+          "merged_where_supported"
+        ]
+      },
+      "expectedOutcome": {
+        "wire_value": "[1]",
+        "wire_json_type": "string"
+      },
+      "id": "CHOOSE-017",
+      "scenarioIds": [
+        "A-007"
+      ]
+    },
+    {
+      "name": "group_not_batched",
+      "input": {
+        "requests": [
+          {
+            "request_id": "g",
+            "at_ms": 0,
+            "group": "g"
+          },
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "post_data_identifiers": [
+          [
+            "group:g"
+          ],
+          [
+            "sel:a"
+          ]
+        ]
+      },
+      "id": "CHOOSE-018",
+      "scenarioIds": [
+        "A-008"
+      ]
+    },
+    {
+      "name": "stable_waves",
+      "input": {
+        "session": "warm",
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b"
+          },
+          {
+            "request_id": "a2",
+            "at_ms": 0,
+            "selector": "a",
+            "item_option": {
+              "skusOnly": true,
+              "fields": null
+            }
+          },
+          {
+            "request_id": "b2",
+            "at_ms": 0,
+            "selector": "b",
+            "rules": []
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "post_data_identifiers": [
+          [
+            "sel:a",
+            "sel:b"
+          ],
+          [
+            "sel:a",
+            "sel:b"
+          ]
+        ],
+        "concurrency": "waves_may_overlap"
+      },
+      "id": "CHOOSE-019",
+      "scenarioIds": [
+        "A-009"
+      ]
+    },
+    {
+      "name": "cold_waves_adopt_before_later_send",
+      "input": {
+        "session": "cold",
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "a2",
+            "at_ms": 0,
+            "selector": "a",
+            "item_option": {
+              "skusOnly": true,
+              "fields": null
+            }
+          }
+        ],
+        "first_response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "second_post_user": {
+          "uid": "server-uid",
+          "ses": "server-ses"
+        },
+        "gate_released_before_second_wave_completes": true
+      },
+      "id": "CHOOSE-020",
+      "scenarioIds": [
+        "A-010"
+      ]
+    },
+    {
+      "name": "item_options_rules",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "item_option": {
+              "skusOnly": true,
+              "fields": [
+                "sku"
+              ]
+            },
+            "rules": [
+              {
+                "id": null,
+                "type": "TEST",
+                "slots": null,
+                "conditions": []
+              }
+            ]
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "data": [
+          {
+            "selector": "a",
+            "option": {
+              "skusOnly": true,
+              "fields": [
+                "sku"
+              ]
+            },
+            "rules": [
+              {
+                "id": null,
+                "type": "TEST",
+                "slots": null,
+                "conditions": []
+              }
+            ]
+          },
+          {
+            "selector": "b",
+            "option": {
+              "skusOnly": false,
+              "fields": null
+            }
+          }
+        ]
+      },
+      "id": "CHOOSE-021",
+      "scenarioIds": [
+        "A-011"
+      ]
+    },
+    {
+      "name": "reordered_response_and_later_payload",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "c",
+            "at_ms": 0,
+            "campaignId": "wanted"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "other",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                },
+                {
+                  "campaignId": "wanted",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ]
+            },
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "campaign_ids_by_request": {
+          "a": [
+            "camp-a"
+          ],
+          "c": [
+            "other",
+            "wanted"
+          ]
+        }
+      },
+      "id": "CHOOSE-022",
+      "scenarioIds": [
+        "A-012"
+      ]
+    },
+    {
+      "name": "direct_precedence",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "c",
+            "at_ms": 0,
+            "campaignId": "wanted"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "wanted",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "unrequested"
+            },
+            {
+              "payload": [
+                {
+                  "campaignId": "wanted",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ]
+            },
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "matched_response_entry_by_request": {
+          "a": 2,
+          "c": 1
+        }
+      },
+      "id": "CHOOSE-023",
+      "scenarioIds": [
+        "A-013"
+      ]
+    },
+    {
+      "name": "collapsed_fallback",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "c",
+            "at_ms": 0,
+            "campaignId": "wanted"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "wanted",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "matched_response_entry_by_request": {
+          "a": 0,
+          "c": 0
+        }
+      },
+      "id": "CHOOSE-024",
+      "scenarioIds": [
+        "A-013"
+      ]
+    },
+    {
+      "name": "partial_response",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "campaign_ids_by_request": {
+          "a": [
+            "camp-a"
+          ],
+          "b": []
+        },
+        "user_by_request": {
+          "a": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "b": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          }
+        }
+      },
+      "id": "CHOOSE-025",
+      "scenarioIds": [
+        "A-014"
+      ]
+    },
+    {
+      "name": "executor_mismatch",
+      "input": {
+        "executor_request_ids": [
+          "a",
+          "b"
+        ],
+        "executor_results": [
+          "only_one"
+        ]
+      },
+      "expectedOutcome": {
+        "failure_requests": [
+          "a",
+          "b"
+        ],
+        "failure_kind": "batch_response_count_mismatch",
+        "completed_once": true
+      },
+      "id": "CHOOSE-026",
+      "scenarioIds": [
+        "A-015"
+      ]
+    },
+    {
+      "name": "http_error_all_waiters",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b"
+          }
+        ],
+        "http_status": 500,
+        "http_body": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        },
+        "retry_delays_ms": []
+      },
+      "expectedOutcome": {
+        "failure_requests": [
+          "a",
+          "b"
+        ],
+        "identity_adopted": false,
+        "impressions": 0,
+        "choose_outbox_entries": 0
+      },
+      "id": "CHOOSE-027",
+      "scenarioIds": [
+        "A-016"
+      ]
+    },
+    {
+      "name": "cycle_cannot_forge_valid_key",
+      "input": {
+        "requests": [
+          {
+            "request_id": "valid",
+            "at_ms": 0,
+            "selector": "valid",
+            "context_patch": {
+              "attributes": {
+                "v": {
+                  "x": "__cycle__"
+                }
+              }
+            }
+          },
+          {
+            "request_id": "invalid",
+            "at_ms": 0,
+            "selector": "valid",
+            "context_attribute_construction": {
+              "v": {
+                "kind": "map",
+                "entries": [
+                  [
+                    "x",
+                    {
+                      "kind": "self_reference"
+                    }
+                  ]
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "dedup_groups": [
+          [
+            "valid"
+          ],
+          [
+            "invalid"
+          ]
+        ],
+        "invalid_request_failure": "serialization",
+        "valid_request_success": true
+      },
+      "id": "CHOOSE-028",
+      "scenarioIds": [
+        "A-017"
+      ]
+    },
+    {
+      "name": "cold_envelope_gate",
+      "input": {
+        "session": "cold",
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b",
+            "context_patch": {
+              "location": "/other"
+            }
+          }
+        ],
+        "first_response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "second_post_waits_for_first_response": true,
+        "second_post_user": {
+          "uid": "server-uid",
+          "ses": "server-ses"
+        }
+      },
+      "id": "CHOOSE-029",
+      "scenarioIds": [
+        "A-018"
+      ]
+    },
+    {
+      "name": "internal_session_reset_epoch",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 1,
+            "operation": "internal_resetSession"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "server-uid",
+            "ses": "server-ses"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "camp-a",
+                  "experienceId": "exp",
+                  "variationId": "var",
+                  "decisionId": "dec",
+                  "contents": []
+                }
+              ],
+              "selector": "a"
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "request_a_resolves_content": true,
+        "stored_uid": null,
+        "stored_session": null
+      },
+      "id": "CHOOSE-030",
+      "scenarioIds": [
+        "A-019"
+      ]
+    },
+    {
+      "name": "custom_and_session_provenance",
+      "input": {
+        "session": "warm",
+        "user": {
+          "uid": "u",
+          "ses": "s"
+        },
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "a",
+            "is_session_user": false,
+            "user": {
+              "uid": "u",
+              "ses": "s"
+            }
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "dedup_groups": [
+          [
+            "a"
+          ],
+          [
+            "b"
+          ]
+        ],
+        "custom_response_adopted": false
+      },
+      "id": "CHOOSE-031",
+      "scenarioIds": [
+        "A-020"
+      ]
+    },
+    {
+      "name": "clear_before_flush",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "batcher_clear"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 0,
+        "failure_requests": [
+          "a",
+          "b"
+        ],
+        "failure_kind": "cleared",
+        "pending_count": 0,
+        "is_active": false
+      },
+      "id": "CHOOSE-032",
+      "scenarioIds": [
+        "A-021"
+      ]
+    },
+    {
+      "name": "clear_mid_flush_reschedule",
+      "input": {
+        "operations": [
+          {
+            "op": "schedule",
+            "id": "a"
+          },
+          {
+            "op": "advance_ms",
+            "value": 10
+          },
+          {
+            "op": "hold_executor",
+            "id": "a"
+          },
+          {
+            "op": "schedule",
+            "id": "b"
+          },
+          {
+            "op": "clear"
+          },
+          {
+            "op": "assert_active",
+            "value": true
+          },
+          {
+            "op": "schedule",
+            "id": "c"
+          },
+          {
+            "op": "release_executor",
+            "id": "a"
+          },
+          {
+            "op": "advance_ms",
+            "value": 9
+          },
+          {
+            "op": "assert_post_count",
+            "value": 1
+          },
+          {
+            "op": "advance_ms",
+            "value": 1
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "successful_requests": [
+          "a",
+          "c"
+        ],
+        "failure_requests": [
+          "b"
+        ],
+        "post_data_identifiers": [
+          [
+            "sel:a"
+          ],
+          [
+            "sel:c"
+          ]
+        ],
+        "final_is_active": false,
+        "completed_once": true
+      },
+      "id": "CHOOSE-033",
+      "scenarioIds": [
+        "A-022"
+      ]
+    },
+    {
+      "name": "public_reset_invalidates_pending_presentation",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "purpose": "automatic_campaign_fetch"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "public_resetUser"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "impressions": 0,
+        "event_outbox_preserved": true,
+        "invalidated_requests": [
+          "a"
+        ],
+        "error_reports": 0,
+        "posts_under_old_identity": 0,
+        "posts_under_new_identity": 0
+      },
+      "id": "CHOOSE-034",
+      "scenarioIds": [
+        "A-023"
+      ]
+    },
+    {
+      "name": "cancel_one_shared_waiter",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "a"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "cancel_waiter",
+            "request_id": "a"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "successful_requests": [
+          "b"
+        ],
+        "cancelled_requests": [
+          "a"
+        ],
+        "impressions_for_a": 0,
+        "dart_adaptation": "ignore_invalidated_result"
+      },
+      "id": "CHOOSE-035",
+      "scenarioIds": [
+        "A-024"
+      ]
+    },
+    {
+      "name": "NoShow_and_presentation_stay_independent",
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "campaignId": "camp-a",
+            "purpose": "no_show",
+            "api": "withDetails"
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b",
+            "purpose": "presentation",
+            "api": "nonDetails"
+          }
+        ],
+        "responses_by_request": {
+          "a": {
+            "user": {
+              "uid": "u",
+              "ses": "s"
+            },
+            "data": [
+              {
+                "payload": [
+                  {
+                    "campaignId": "camp-a",
+                    "contents": []
+                  }
+                ]
+              }
+            ],
+            "opaque": "kept"
+          },
+          "b": {
+            "user": {
+              "uid": "u",
+              "ses": "s"
+            },
+            "data": [
+              {
+                "selector": "b",
+                "payload": [
+                  {
+                    "campaignId": "camp-b",
+                    "contents": []
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "no_show_presents": false,
+        "raw_response_a_unchanged": true,
+        "presentation_result_campaigns": [
+          "camp-b"
+        ],
+        "post_data_identifiers": [
+          [
+            "cid:camp-a"
+          ],
+          [
+            "sel:b"
+          ]
+        ]
+      },
+      "id": "CHOOSE-036",
+      "scenarioIds": [
+        "A-025"
+      ]
+    },
+    {
+      "name": "schedule_during_execution",
+      "input": {
+        "operations": [
+          {
+            "op": "schedule",
+            "id": "a"
+          },
+          {
+            "op": "advance_ms",
+            "value": 10
+          },
+          {
+            "op": "hold_executor",
+            "id": "a"
+          },
+          {
+            "op": "schedule",
+            "id": "b"
+          },
+          {
+            "op": "release_executor",
+            "id": "a"
+          },
+          {
+            "op": "advance_ms",
+            "value": 10
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_data_identifiers": [
+          [
+            "sel:a"
+          ],
+          [
+            "sel:b"
+          ]
+        ],
+        "completed_once": true,
+        "final_is_active": false
+      },
+      "id": "CHOOSE-037",
+      "scenarioIds": [
+        "A-026"
+      ]
+    },
+    {
+      "id": "CHOOSE-038",
+      "scenarioIds": [
+        "A-002",
+        "A-012",
+        "A-014"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "u",
+            "ses": "s"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "un-echoed",
+                  "contents": []
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "response_data_by_request": {
+          "a": [
+            {
+              "payload": [
+                {
+                  "campaignId": "un-echoed",
+                  "contents": []
+                }
+              ]
+            }
+          ]
+        },
+        "selector_echo_required": false
+      }
+    },
+    {
+      "id": "CHOOSE-039",
+      "scenarioIds": [
+        "A-002",
+        "A-012",
+        "A-014"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "u",
+            "ses": "s"
+          },
+          "data": [
+            {
+              "payload": [
+                {
+                  "campaignId": "first",
+                  "contents": []
+                }
+              ]
+            },
+            {
+              "selector": "other",
+              "payload": [
+                {
+                  "campaignId": "second",
+                  "contents": []
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "response_data_by_request": {
+          "a": [
+            {
+              "payload": [
+                {
+                  "campaignId": "first",
+                  "contents": []
+                }
+              ]
+            },
+            {
+              "selector": "other",
+              "payload": [
+                {
+                  "campaignId": "second",
+                  "contents": []
+                }
+              ]
+            }
+          ]
+        },
+        "selector_echo_required": false
+      }
+    },
+    {
+      "id": "CHOOSE-040",
+      "scenarioIds": [
+        "A-023"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "presentation",
+            "at_ms": 0,
+            "selector": "same",
+            "purpose": "automatic_campaign_fetch"
+          },
+          {
+            "request_id": "repository",
+            "at_ms": 0,
+            "selector": "same",
+            "purpose": "independent_headless_repository"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "public_resetUser"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "old",
+            "ses": "old-ses"
+          },
+          "data": []
+        }
+      },
+      "expectedOutcome": {
+        "invalidated_requests": [
+          "presentation"
+        ],
+        "delivered_requests": [
+          "repository"
+        ],
+        "error_reports": 0,
+        "impressions": 0,
+        "identity_adopted": false,
+        "posts_under_old_identity": 1,
+        "posts_under_new_identity": 0
+      }
+    },
+    {
+      "id": "CHOOSE-041",
+      "scenarioIds": [
+        "A-008"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "details",
+            "at_ms": 0,
+            "selector": "a",
+            "api": "withDetails"
+          },
+          {
+            "request_id": "ordinary",
+            "at_ms": 0,
+            "selector": "b",
+            "api": "nonDetails"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "u",
+            "ses": "s"
+          },
+          "data": [],
+          "unknown": {
+            "keep": true
+          }
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 2,
+        "raw_details_unchanged": true,
+        "post_data_identifiers": [
+          [
+            "sel:a"
+          ],
+          [
+            "sel:b"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "CHOOSE-042",
+      "scenarioIds": [
+        "A-018",
+        "A-004"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "generation": 1,
+            "user": null,
+            "mixed_context": {
+              "attributes": {
+                "sdk_version": "fixture"
+              }
+            }
+          },
+          {
+            "request_id": "b",
+            "at_ms": 0,
+            "selector": "b",
+            "generation": 2,
+            "user": null,
+            "mixed_context": {
+              "attributes": {
+                "sdk_version": "fixture"
+              }
+            }
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "fresh",
+            "ses": "fresh-ses"
+          },
+          "data": []
+        },
+        "session": "cold"
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "session_leases": 1,
+        "adoption_generation": 2,
+        "cold_snapshot_keyed": true,
+        "context_mixed_before_keying": true
+      }
+    },
+    {
+      "id": "CHOOSE-043",
+      "scenarioIds": [
+        "A-026"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "old",
+            "at_ms": 0,
+            "selector": "a",
+            "instance": "old",
+            "section": "old-sec"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "initialize",
+            "instance": "new",
+            "section": "new-sec",
+            "apiKey": "new-key"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "post_count": 0,
+        "invalidated_requests": [
+          "old"
+        ],
+        "sent_under_new_section": false,
+        "error_reports": 0
+      }
+    },
+    {
+      "id": "CHOOSE-044",
+      "scenarioIds": [
+        "A-016",
+        "A-023"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "purpose": "presentation"
+          }
+        ],
+        "transport_fixture_policy": {
+          "retry_delays_ms": []
+        },
+        "http_status": 500
+      },
+      "expectedOutcome": {
+        "failure_requests": [
+          "a"
+        ],
+        "post_count": 1,
+        "identity_adopted": false
+      },
+      "note": "Cross-platform normalized retry policy; production Flutter retries remain a declared difference."
+    },
+    {
+      "id": "CHOOSE-045",
+      "scenarioIds": [
+        "A-023"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "purpose": "public_getContentBySelector"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "public_resetUser"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "old",
+            "ses": "old-ses"
+          },
+          "data": []
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "postUsesCapturedIdentity": true,
+        "repository_result_delivered": true,
+        "stale_wrapper_result": "empty_or_null_or_discard_render",
+        "identity_adopted": false,
+        "error_reports": 0
+      }
+    },
+    {
+      "id": "CHOOSE-046",
+      "scenarioIds": [
+        "A-023"
+      ],
+      "input": {
+        "requests": [
+          {
+            "request_id": "a",
+            "at_ms": 0,
+            "selector": "a",
+            "purpose": "inline_fetch"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "public_resetUser"
+          }
+        ],
+        "response": {
+          "user": {
+            "uid": "old",
+            "ses": "old-ses"
+          },
+          "data": []
+        }
+      },
+      "expectedOutcome": {
+        "post_count": 1,
+        "postUsesCapturedIdentity": true,
+        "repository_result_delivered": true,
+        "stale_wrapper_result": "empty_or_null_or_discard_render",
+        "identity_adopted": false,
+        "error_reports": 0
+      }
+    },
+    {
+      "id": "CHOOSE-047",
+      "scenarioIds": [
+        "A-023",
+        "C-005"
+      ],
+      "input": {
+        "anchorHostMounted": true,
+        "hostScreenUnchanged": true,
+        "requests": [
+          {
+            "request_id": "anchor-old",
+            "at_ms": 0,
+            "selector": "a",
+            "purpose": "fetchAnchorContent"
+          }
+        ],
+        "actions": [
+          {
+            "at_ms": 5,
+            "operation": "public_resetUser"
+          }
+        ],
+        "newIdentityResponse": {
+          "user": {
+            "uid": "fresh",
+            "ses": "fresh-ses"
+          },
+          "data": []
+        }
+      },
+      "expectedOutcome": {
+        "posts_under_old_identity": 0,
+        "posts_under_new_identity": 1,
+        "old_waiter_invalidated": true,
+        "publicCompletion": "void",
+        "error_reports": 0
+      }
+    }
+  ]
+}

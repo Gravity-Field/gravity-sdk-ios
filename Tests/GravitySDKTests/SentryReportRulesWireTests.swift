@@ -102,6 +102,51 @@ final class SentryReportRulesWireTests: XCTestCase {
         XCTAssertEqual(sent(reports, server), [])
     }
 
+    /// The batched public entry points follow the same rules as the direct lookups.
+    func testBatchedChoose404AndNetworkFailureSendNoReport() async throws {
+        let fixture = TemporarySDKFixture()
+        let server = try await startServer(fixture)
+        defer { server.stop() }
+        let reports = GuardedReports()
+        defer { reports.stop() }
+        let sdk = GravitySDK.instance
+        server.setResponseHandler { request in
+            .init(json: [:], status: request.path.hasSuffix("/choose") ? 404 : 200)
+        }
+        async let missingSelector = sdk.getContentBySelector(selector: "s", pageContext: page)
+        async let missingCampaign = sdk.getContentByCampaignId("c", page)
+        _ = await (missingSelector, missingCampaign)
+        server.setResponseHandler { request in .init(json: [:], disconnect: request.path.hasSuffix("/choose")) }
+        _ = await sdk.getContentBySelector(selector: "offline", pageContext: page)
+        await settle(reports)
+        XCTAssertGreaterThanOrEqual(server.recorded.filter { $0.path.hasSuffix("/choose") }.count, 2)
+        XCTAssertEqual(sent(reports, server), [])
+    }
+
+    func testBatchedChoose404LogsCampaignMissAtInfo() async throws {
+        let fixture = TemporarySDKFixture()
+        let server = try await startServer(fixture)
+        defer { server.stop() }
+        server.setResponseHandler { _ in .init(json: [:], status: 404) }
+        let sdk = GravitySDK.instance
+        sdk.setUser(userId: "known", sessionId: "known-session")
+        let savedLevel = GravityLogger.logLevel
+        GravityLogger.configure(.info)
+        defer { GravityLogger.configure(savedLevel); sdk.setLogListener(nil) }
+        let logs = TestRequestRecorder<(LogLevel, String)>()
+        sdk.setLogListener { level, message in logs.append((level, message)) }
+        let selector = await sdk.getContentBySelector(selector: "missing-selector", pageContext: page)
+        let campaign = await sdk.getContentByCampaignId("missing-campaign", page)
+        XCTAssertNil(selector)
+        XCTAssertNil(campaign)
+        let repository = logs.values.filter { $0.1.hasPrefix("[Repository]") }
+        XCTAssertEqual(repository.map { $0.0 }, [.info, .info])
+        XCTAssertEqual(repository.map { $0.1 }, [
+            "[Repository] No campaign for selector missing-selector (HTTP 404)",
+            "[Repository] No campaign for campaignId missing-campaign (HTTP 404)",
+        ])
+    }
+
     func testChoose404LogsCampaignMissAtInfoForEveryLookup() async throws {
         let fixture = TemporarySDKFixture()
         let server = try await startServer(fixture)

@@ -25,6 +25,8 @@ internal class GravityRepository {
         errorEndpoint = Self.defaultErrorEndpoint
         eventSession = Self.makeEventSession(like: urlSession)
         ownsEventSession = true
+        sessionManager = SessionManager(storage: Prefs.shared)
+        batchSchedule = PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.defaultSchedule
     }
 
     /// `errorEndpoint` receives diagnostic reports (tests point it at a loopback server).
@@ -32,12 +34,16 @@ internal class GravityRepository {
     /// `urlSession`'s configuration without redirects and owned by this instance.
     internal init(urlSession: URLSession, errorReportLimiter: ErrorReportLimiter = ErrorReportLimiter(),
                   errorEndpoint: URL = GravityRepository.defaultErrorEndpoint,
-                  eventSession: URLSession? = nil) {
+                  eventSession: URLSession? = nil,
+                  batchSchedule: @escaping PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.Scheduler = PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.defaultSchedule,
+                  sessionManager: SessionManager = SessionManager(storage: Prefs.shared)) {
         self.urlSession = urlSession
         self.limiter = errorReportLimiter
         self.errorEndpoint = errorEndpoint
         self.eventSession = eventSession ?? Self.makeEventSession(like: urlSession)
         ownsEventSession = eventSession == nil
+        self.batchSchedule = batchSchedule
+        self.sessionManager = sessionManager
     }
 
     deinit {
@@ -64,7 +70,7 @@ internal class GravityRepository {
 
     private let deviceUtils = DeviceUtils.shared
 
-    internal let sessionManager = SessionManager(storage: Prefs.shared)
+    internal let sessionManager: SessionManager
 
     private var baseUrl: String {
         let config = SdkConfiguration.shared.snapshot
@@ -225,6 +231,199 @@ internal class GravityRepository {
         }
     }
 
+    private let batchSchedule: PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.Scheduler
+    private let batcherLock = NSLock()
+    private var chooseInstanceID: UUID?
+    private var pendingChoose: PendingChooseBatcher<ChooseBatchRequest, ContentResponse>?
+
+    private func chooseBatcher(for configuration: ChooseBatchRequest.Configuration) -> PendingChooseBatcher<ChooseBatchRequest, ContentResponse>? {
+        batcherLock.lock()
+        defer { batcherLock.unlock() }
+        guard chooseInstanceID == nil || configuration.instanceID == chooseInstanceID else { return nil }
+        if let pendingChoose { return pendingChoose }
+        let next = PendingChooseBatcher<ChooseBatchRequest, ContentResponse>(schedule: batchSchedule) { [weak self] work in
+            guard let self else { throw CancellationError() }
+            return try await self.executeChooseBatch(work)
+        }
+        pendingChoose = next
+        return next
+    }
+
+    var pendingChooseWaiterCount: Int {
+        batcherLock.lock()
+        let batcher = pendingChoose
+        batcherLock.unlock()
+        return batcher?.pendingWaiterCount ?? 0
+    }
+
+    func invalidatePendingPresentations() {
+        batcherLock.lock()
+        let batcher = pendingChoose
+        batcherLock.unlock()
+        batcher?.invalidatePresentations()
+    }
+
+    func invalidateChooseInstance(nextInstanceID: UUID? = nil) {
+        batcherLock.lock()
+        let previous = pendingChoose
+        pendingChoose = nil
+        chooseInstanceID = nextInstanceID
+        batcherLock.unlock()
+        previous?.dispose()
+    }
+
+    func chooseBySelector(
+        selector: String, options: Options, contentSettings: ContentSettings,
+        customerUser: User? = nil, pageContext: PageContext,
+        identityGeneration: UInt64? = nil, rules: [RtRule]? = nil,
+        presentation: Bool = false,
+        configuration: ChooseBatchRequest.Configuration? = nil
+    ) async -> ContentResponse? {
+        await batchedChoose(item: .init(selector: selector, campaignId: nil, option: contentSettings, rules: rules),
+            options: options, customerUser: customerUser, pageContext: pageContext,
+            identityGeneration: identityGeneration, presentation: presentation, configuration: configuration)
+    }
+
+    func chooseByCampaignId(
+        campaignId: String, options: Options, contentSettings: ContentSettings,
+        customerUser: User? = nil, pageContext: PageContext,
+        identityGeneration: UInt64? = nil, rules: [RtRule]? = nil,
+        presentation: Bool = false,
+        configuration: ChooseBatchRequest.Configuration? = nil
+    ) async -> ContentResponse? {
+        await batchedChoose(item: .init(selector: nil, campaignId: campaignId, option: contentSettings, rules: rules),
+            options: options, customerUser: customerUser, pageContext: pageContext,
+            identityGeneration: identityGeneration, presentation: presentation, configuration: configuration)
+    }
+
+    func configuration(for sdk: GravitySDK) -> ChooseBatchRequest.Configuration {
+        .init(section: sdk.section, apiKey: sdk.apiKey, instanceID: sdk.chooseInstanceID)
+    }
+
+    private var chooseConfiguration: ChooseBatchRequest.Configuration { configuration(for: GravitySDK.instance) }
+
+    private func batchedChoose(item: ChooseBatchRequest.Item, options: Options, customerUser: User?,
+                               pageContext: PageContext, identityGeneration: UInt64?, presentation: Bool,
+                               configuration: ChooseBatchRequest.Configuration?) async -> ContentResponse? {
+        let configuration = configuration ?? chooseConfiguration
+        guard let batcher = chooseBatcher(for: configuration) else { return nil }
+        let generation = identityGeneration ?? sessionManager.generation
+        let snapshot = sessionManager.snapshot(customUser: customerUser, generation: generation)
+        let input = ChooseBatchRequest(item: item,
+            envelope: .init(configuration: configuration, ctx: mixPageContextAttributes(pageContext),
+                            options: options, user: snapshot.user, isSessionUser: customerUser == nil),
+            snapshot: snapshot, customUser: customerUser, device: deviceUtils.getDevice())
+        do {
+            try Task.checkCancellation()
+            return try await batcher.value(input: input, key: input.dedupKey,
+                group: input.groupKey, presentation: presentation,
+                isValid: { !presentation || self.sessionManager.isCurrent(generation) })
+        } catch is CancellationError { return nil }
+        catch {
+            if Task.isCancelled || !sessionManager.isCurrent(generation) || (error as? URLError)?.code == .cancelled { return nil }
+            let target = item.selector.map { "selector \($0)" } ?? "campaignId \(item.campaignId ?? "")"
+            logChooseFailure(error, operation: "choose", target: target)
+            return nil
+        }
+    }
+
+    private struct BatchedContentRequest: Encodable {
+        let sec: String
+        let device: Device
+        let data: [ChooseBatchRequest.Item]
+        let user: User
+        let ctx: ChooseBatchRequest.Context
+        let options: Options
+    }
+
+    func executeChooseBatch(_ work: [PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.Work]) async throws -> [ContentResponse] {
+        var results = Array(repeating: ContentResponse(), count: work.count)
+        let waves = ChooseBatchRequest.waves(work.map { $0.input.item })
+        // Starting the first wave before siblings makes it the cold-session owner.
+        // Warm waves do not suspend on a session owner and can overlap.
+        try await withThrowingTaskGroup(of: [(Int, ContentResponse)].self) { group in
+            for wave in waves {
+                group.addTask { try await self.executeChooseWave(wave, work: work) }
+                if let first = wave.first, work[first].input.customUser == nil,
+                   work[first].input.snapshot.user.ses == nil, wave == waves.first {
+                    if let initial = try await group.next() {
+                        for (index, response) in initial { results[index] = response }
+                    }
+                }
+            }
+            for try await responses in group {
+                for (index, response) in responses { results[index] = response }
+            }
+        }
+        return results
+    }
+
+    private func executeChooseWave(_ indices: [Int], work: [PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.Work]) async throws -> [(Int, ContentResponse)] {
+        let task = Task { try await self.sendChooseWave(indices, work: work) }
+        let observers = indices.map { index in
+            work[index].onInactive {
+                if indices.allSatisfy({ !work[$0].isActive() }) { task.cancel() }
+            }
+        }
+        defer { observers.forEach { $0() } }
+        return try await withTaskCancellationHandler(operation: {
+            do { return try await task.value }
+            catch {
+                if indices.allSatisfy({ !work[$0].isActive() }) { return [] }
+                throw error
+            }
+        }, onCancel: { task.cancel() })
+    }
+
+    private func sendChooseWave(_ indices: [Int], work: [PendingChooseBatcher<ChooseBatchRequest, ContentResponse>.Work]) async throws -> [(Int, ContentResponse)] {
+        let active = indices.filter { work[$0].isActive() }
+        guard !active.isEmpty,
+              let latest = work.indices.filter({ work[$0].isActive() }).max(by: {
+                  work[$0].input.snapshot.generation < work[$1].input.snapshot.generation
+              }) else { return [] }
+        let input = work[latest].input
+        var lease = try await sessionManager.beginRequest(customUser: input.customUser,
+            generation: input.snapshot.generation, raisedIdentity: input.snapshot, preserveSnapshot: true)
+        defer { sessionManager.finish(lease) }
+        try Task.checkCancellation()
+        let sending = active.filter { work[$0].isActive() }
+        guard !sending.isEmpty else { return [] }
+        let body = BatchedContentRequest(sec: input.envelope.configuration.section, device: input.device,
+            data: sending.map { work[$0].input.item }, user: lease.user,
+            ctx: .init(value: input.envelope.ctx), options: input.envelope.options)
+        let response = try await performChoose(body, configuration: input.envelope.configuration,
+            onDispatch: { lease = self.sessionManager.dispatched(lease) }, batched: true).data
+        try Task.checkCancellation()
+        if input.customUser == nil,
+           sending.contains(where: { work[$0].isActive() }) {
+            var adopted = false
+            for index in sending {
+                work[index].ifActive {
+                    guard !adopted else { return }
+                    _ = self.saveUserIfNeeded(request: lease, contentResponseUser: response.user)
+                    adopted = true
+                }
+            }
+        }
+        let split = ChooseBatchRequest.demultiplex(response, items: body.data)
+        return zip(sending, split).map { ($0, $1) }
+    }
+
+    private func isChooseConfigurationCurrent(_ configuration: ChooseBatchRequest.Configuration) -> Bool {
+        batcherLock.lock()
+        defer { batcherLock.unlock() }
+        return chooseInstanceID == nil || chooseInstanceID == configuration.instanceID
+    }
+
+    private func performChoose<T: Encodable>(_ body: T, configuration: ChooseBatchRequest.Configuration, onDispatch: (() -> Void)? = nil, batched: Bool = false) async throws -> GravityDataResponse<ContentResponse> {
+        guard isChooseConfigurationCurrent(configuration) else { throw CancellationError() }
+        // The route is read when the request is sent, like every other request.
+        let endpoint = "\(baseUrl)\(CHOOSE)"
+        guard let url = URL(string: endpoint) else { throw NetworkError.invalidURL(endpoint) }
+        let (data, _) = try await makeRequest(url: url, method: "POST", body: body, apiKey: configuration.apiKey, onDispatch: onDispatch)
+        return try batched ? ChooseBatchRequest.parseResponse(data) : parseContentResponse(data)
+    }
+
     func chooseByCampaignIdWithDetails(
         campaignId: String,
         options: Options,
@@ -232,14 +431,19 @@ internal class GravityRepository {
         customerUser: User? = nil,
         pageContext: PageContext,
         identityGeneration: UInt64? = nil,
-        rules: [RtRule]? = nil
+        rules: [RtRule]? = nil,
+        configuration: ChooseBatchRequest.Configuration? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
+        let configuration = configuration ?? chooseConfiguration
+        let generation = identityGeneration ?? sessionManager.generation
+        let snapshot = sessionManager.snapshot(customUser: customerUser, generation: generation)
+        let context = mixPageContextAttributes(pageContext)
         do {
-            let identityRequest = try await sessionManager.beginRequest(
-                customUser: customerUser, generation: identityGeneration ?? sessionManager.generation)
+            var identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: generation, raisedIdentity: snapshot, preserveSnapshot: true)
             defer { sessionManager.finish(identityRequest) }
             let requestBody = ContentRequest(
-                sec: GravitySDK.instance.section,
+                sec: configuration.section,
                 device: deviceUtils.getDevice(),
                 data: [
                     ByCampaignIdData(
@@ -249,24 +453,22 @@ internal class GravityRepository {
                     )
                 ],
                 user: identityRequest.user,
-                ctx: mixPageContextAttributes(pageContext),
+                ctx: context,
                 options: options
             )
 
-            let data = try await performRequestForData(
-                endpoint: CHOOSE,
-                method: "POST",
-                body: requestBody
-            )
-            let response = try parseContentResponse(data)
+            let response = try await performChoose(requestBody, configuration: configuration,
+                onDispatch: { identityRequest = self.sessionManager.dispatched(identityRequest) })
 
-            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user) else { return nil }
+            if customerUser == nil {
+                _ = saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user)
+            }
             try Task.checkCancellation()
             return response
         } catch is CancellationError {
             return nil
         } catch {
-            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
+            if Task.isCancelled || !sessionManager.isCurrent(generation) || (error as? URLError)?.code == .cancelled { return nil }
             logChooseFailure(error, operation: "chooseByCampaignIdWithDetails", target: "campaignId \(campaignId)")
             return nil
         }
@@ -279,14 +481,19 @@ internal class GravityRepository {
         customerUser: User? = nil,
         pageContext: PageContext,
         identityGeneration: UInt64? = nil,
-        rules: [RtRule]? = nil
+        rules: [RtRule]? = nil,
+        configuration: ChooseBatchRequest.Configuration? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
+        let configuration = configuration ?? chooseConfiguration
+        let generation = identityGeneration ?? sessionManager.generation
+        let snapshot = sessionManager.snapshot(customUser: customerUser, generation: generation)
+        let context = mixPageContextAttributes(pageContext)
         do {
-            let identityRequest = try await sessionManager.beginRequest(
-                customUser: customerUser, generation: identityGeneration ?? sessionManager.generation)
+            var identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: generation, raisedIdentity: snapshot, preserveSnapshot: true)
             defer { sessionManager.finish(identityRequest) }
             let requestBody = ContentRequest(
-                sec: GravitySDK.instance.section,
+                sec: configuration.section,
                 device: deviceUtils.getDevice(),
                 data: [
                     BySelectorData(
@@ -296,24 +503,22 @@ internal class GravityRepository {
                     )
                 ],
                 user: identityRequest.user,
-                ctx: mixPageContextAttributes(pageContext),
+                ctx: context,
                 options: options
             )
 
-            let data = try await performRequestForData(
-                endpoint: CHOOSE,
-                method: "POST",
-                body: requestBody
-            )
-            let response = try parseContentResponse(data)
+            let response = try await performChoose(requestBody, configuration: configuration,
+                onDispatch: { identityRequest = self.sessionManager.dispatched(identityRequest) })
 
-            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user) else { return nil }
+            if customerUser == nil {
+                _ = saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user)
+            }
             try Task.checkCancellation()
             return response
         } catch is CancellationError {
             return nil
         } catch {
-            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
+            if Task.isCancelled || !sessionManager.isCurrent(generation) || (error as? URLError)?.code == .cancelled { return nil }
             logChooseFailure(error, operation: "chooseBySelectorWithDetails", target: "selector \(selector)")
             return nil
         }
@@ -326,14 +531,33 @@ internal class GravityRepository {
         customerUser: User? = nil,
         pageContext: PageContext,
         identityGeneration: UInt64? = nil,
-        rules: [RtRule]? = nil
+        rules: [RtRule]? = nil,
+        configuration: ChooseBatchRequest.Configuration? = nil
     ) async -> ContentResponse? {
+        await chooseByGroupWithDetails(group: group, options: options, contentSettings: contentSettings,
+            customerUser: customerUser, pageContext: pageContext, identityGeneration: identityGeneration, rules: rules, configuration: configuration)?.data
+    }
+
+    func chooseByGroupWithDetails(
+        group: String,
+        options: Options,
+        contentSettings: ContentSettings,
+        customerUser: User? = nil,
+        pageContext: PageContext,
+        identityGeneration: UInt64? = nil,
+        rules: [RtRule]? = nil,
+        configuration: ChooseBatchRequest.Configuration? = nil
+    ) async -> GravityDataResponse<ContentResponse>? {
+        let configuration = configuration ?? chooseConfiguration
+        let generation = identityGeneration ?? sessionManager.generation
+        let snapshot = sessionManager.snapshot(customUser: customerUser, generation: generation)
+        let context = mixPageContextAttributes(pageContext)
         do {
-            let identityRequest = try await sessionManager.beginRequest(
-                customUser: customerUser, generation: identityGeneration ?? sessionManager.generation)
+            var identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: generation, raisedIdentity: snapshot, preserveSnapshot: true)
             defer { sessionManager.finish(identityRequest) }
             let requestBody = ContentRequest(
-                sec: GravitySDK.instance.section,
+                sec: configuration.section,
                 device: deviceUtils.getDevice(),
                 data: [
                     ByGroupData(
@@ -343,23 +567,22 @@ internal class GravityRepository {
                     )
                 ],
                 user: identityRequest.user,
-                ctx: mixPageContextAttributes(pageContext),
+                ctx: context,
                 options: options
             )
 
-            let response: ContentResponse = try await performRequest(
-                endpoint: CHOOSE,
-                method: "POST",
-                body: requestBody
-            )
+            let response = try await performChoose(requestBody, configuration: configuration,
+                onDispatch: { identityRequest = self.sessionManager.dispatched(identityRequest) })
 
-            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
+            if customerUser == nil {
+                _ = saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user)
+            }
             try Task.checkCancellation()
             return response
         } catch is CancellationError {
             return nil
         } catch {
-            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
+            if Task.isCancelled || !sessionManager.isCurrent(generation) || (error as? URLError)?.code == .cancelled { return nil }
             logChooseFailure(error, operation: "chooseByGroup", target: "group \(group)")
             return nil
         }
@@ -641,19 +864,6 @@ internal class GravityRepository {
         }
     }
 
-    private func performRequestForData(
-        endpoint: String,
-        method: String,
-        body: Encodable? = nil
-    ) async throws -> Data {
-        let urlString = "\(baseUrl)\(endpoint)"
-        guard let url = URL(string: urlString) else {
-            throw NetworkError.invalidURL(urlString)
-        }
-        let (data, _) = try await makeRequest(url: url, method: method, body: body)
-        return data
-    }
-
     private func performRequest(
         url: URL,
         method: String,
@@ -667,14 +877,16 @@ internal class GravityRepository {
         url: URL,
         method: String,
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        apiKey: String? = nil,
+        onDispatch: (() -> Void)? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
         request.httpMethod = method
         
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if authorized {
-            request.setValue("Bearer \(GravitySDK.instance.apiKey)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(apiKey ?? GravitySDK.instance.apiKey)", forHTTPHeaderField: "Authorization")
         }
 
         if let body = body {
@@ -689,6 +901,8 @@ internal class GravityRepository {
 
         let data: Data
         let response: URLResponse
+        try Task.checkCancellation()
+        onDispatch?()
         do { (data, response) = try await urlSession.data(for: request) }
         catch let error as URLError {
             throw NetworkError.transportFailure(error, method: method, url: url.absoluteString)
@@ -746,6 +960,16 @@ internal class GravityRepository {
         let user: User
         let ctx: PageContext
         let options: Options
+        private enum CodingKeys: String, CodingKey { case sec, device, data, user, ctx, options }
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(sec, forKey: .sec)
+            try container.encode(device, forKey: .device)
+            try container.encode(data, forKey: .data)
+            try container.encode(user, forKey: .user)
+            try container.encode(ChooseBatchRequest.Context(value: ctx), forKey: .ctx)
+            try container.encode(options, forKey: .options)
+        }
     }
 
     private protocol ContentRequestData: Encodable {}

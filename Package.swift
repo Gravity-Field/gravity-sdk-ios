@@ -22,7 +22,8 @@ let package = Package(
         .target(name: "NetworkTestGuard", path: "Tests/NetworkTestGuard", publicHeadersPath: "include"),
         .testTarget(
             name: "GravitySDKTests",
-            dependencies: ["GravitySDK", "NetworkTestGuard"]
+            dependencies: ["GravitySDK", "NetworkTestGuard"],
+            resources: [.process("Fixtures")]
         )
     ]
 )

@@ -8,12 +8,12 @@ extension SDKSingletonTests {
     struct UserIdLifecycleTests {
         private let page = PageContext(type: .other, data: [], location: "/identity")
 
-        private func withServer(callback: GravityEventCallback? = nil,
+        private func withServer(callback: GravityEventCallback? = nil, repository: GravityRepository = .instance,
                                 _ body: (GravitySDK, RecordingServer) async throws -> Void) async throws {
             let stored = UserDefaults.standard.string(forKey: "gravity_user_id")
             defer { UserDefaults.standard.set(stored, forKey: "gravity_user_id") }
             let fixture = TemporarySDKFixture(apiKey: "identity-key", section: "identity")
-            let sdk = fixture.initialize(callback: callback)
+            let sdk = fixture.initialize(callback: callback, repository: repository)
             sdk.setUserIdListener(nil)
             try await sdk.resetUser()
             let server = try RecordingServer()
@@ -379,17 +379,27 @@ extension SDKSingletonTests {
         }
 
         @Test func parallelColdRequestsShareOneServerSession() async throws {
-            try await withServer { sdk, server in
-                await withTaskGroup(of: Void.self) { group in
+            let clock = BatchClock()
+            let repo = GravityRepository(urlSession: .shared, batchSchedule: clock.schedule)
+            try await withServer(repository: repo) { sdk, server in
+                try await withThrowingTaskGroup(of: Void.self) { group in
                     for index in 0..<12 {
                         group.addTask { _ = await sdk.getContentBySelector(selector: "\(index)", pageContext: page) }
                     }
+                    try await awaitChooseWaiters(repo, 12)
+                    clock.advance(10)
                 }
                 let users = server.recorded.map(user)
-                #expect(users.count == 12)
+                // A-003/A-008: twelve compatible selectors now share one POST.
+                #expect(users.count == 1)
+                let identifiers = server.recorded.flatMap { ($0.body["data"] as? [[String: Any]] ?? []).compactMap { $0["selector"] as? String } }
+                #expect(Set(identifiers) == Set((0..<12).map(String.init)))
+                #expect(identifiers.count == 12)
                 #expect(users.filter { $0["ses"] == nil }.count == 1)
-                #expect(users.dropFirst().allSatisfy { $0["uid"] == "server-uid" && $0["ses"] == "server-ses" })
                 #expect(await sdk.getUserId() == "server-uid")
+                _ = try await runControlledChoose(repo, clock) { await sdk.getContentBySelector(selector: "warm", pageContext: page) }
+                #expect(server.recorded.count == 2)
+                #expect(user(server.recorded.last!) == ["uid": "server-uid", "ses": "server-ses"])
             }
         }
 
