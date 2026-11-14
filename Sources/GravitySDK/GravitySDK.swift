@@ -20,6 +20,7 @@ public class GravitySDK {
     private let presentationRevision = PresentationRevision()
     private let inAppPresentations = InAppPresentationRegistry()
     internal var campaignDelayTiming = CampaignDelayTiming()
+    internal lazy var offlineEventQueue = EventQueueRegistry.queue(apiKey: apiKey, section: section)
 
     internal init(
         apiKey: String,
@@ -139,6 +140,7 @@ public class GravitySDK {
 
     internal static func initialize(_ next: GravitySDK, logLevel: LogLevel = .error) {
         GravityLogger.configure(logLevel)
+        let nextEventQueue = next.offlineEventQueue
         let previous = _instance
         previous?.presentationGate.scoped {
             previous?.presentationGate.reset()
@@ -149,8 +151,12 @@ public class GravitySDK {
         deliveryTransition = Task {
             // Serialize rapid A → B → C reinitializations, even before B has started.
             await predecessor?.value
+            if let previous, previous.offlineEventQueue !== nextEventQueue {
+                await previous.offlineEventQueue.stop()
+            }
             if let previous { await previous.visibleImpressionDelivery.stop() }
             await next.visibleImpressionDelivery.start()
+            await nextEventQueue.start()
         }
     }
 
@@ -265,6 +271,7 @@ public class GravitySDK {
 
         presentationGate.scoped {
             if _user?.custom != userId || _user?.ses != sessionId {
+                offlineEventQueue.identityLifetime.endInMemory()
                 presentationGate.reset()
                 presentationRevision.invalidate()
                 repository.sessionManager.invalidate()
@@ -292,13 +299,16 @@ public class GravitySDK {
     /// opens an anonymous session. Throws if storage refuses removal. The session
     /// and custom user remain cleared; the getter returns nil even if storage
     /// still contains the previous UID. Reset of a known UID still notifies the listener with nil.
-    /// Pending WRIMP delivery is retained. Available before initialization.
+    /// Pending deliveries are retained. Queue storage adds no identity API errors.
+    /// Available before initialization.
     public func resetUser() async throws {
         try presentationGate.scoped {
-            _user = nil
-            presentationGate.reset()
-            presentationRevision.invalidate()
-            try repository.sessionManager.resetUser()
+            try offlineEventQueue.identityLifetime.end {
+                _user = nil
+                presentationGate.reset()
+                presentationRevision.invalidate()
+                try repository.sessionManager.resetUser()
+            }
         }
     }
 
@@ -308,17 +318,20 @@ public class GravitySDK {
     /// without changing identity. Storage errors are thrown after
     /// clearing the session/custom user; the previous UID remains in use and
     /// the volatile UserDefaults value is rolled back on a failed write.
-    /// Pending WRIMP delivery is retained. Available before initialization.
+    /// Pending deliveries are retained. Queue storage adds no identity API errors.
+    /// Available before initialization.
     public func restoreUserId(_ uid: String) async throws {
         let restored = uid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !restored.isEmpty else {
             throw GravityUserIdError.invalidUserId
         }
         try presentationGate.scoped {
-            _user = nil
-            presentationGate.reset()
-            presentationRevision.invalidate()
-            try repository.sessionManager.restoreUserId(restored)
+            try offlineEventQueue.identityLifetime.end {
+                _user = nil
+                presentationGate.reset()
+                presentationRevision.invalidate()
+                try repository.sessionManager.restoreUserId(restored)
+            }
         }
     }
 
@@ -447,6 +460,8 @@ public class GravitySDK {
     ) -> Task<Void, Never>? {
         guard checkInitialized() else { return nil }
         // The event happened now; events without their own eventTime are sent with it
+        let queueGeneration = offlineEventQueue.generationToken()
+        let queueIdentity = offlineEventQueue.identityLifetime.snapshot()
         let raisedAt = Date()
 
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: false)
@@ -461,7 +476,9 @@ public class GravitySDK {
                         options: options,
                         customerUser: requestUser,
                         identityGeneration: raisedIdentity.generation,
-                        raisedIdentity: raisedIdentity
+                        raisedIdentity: raisedIdentity,
+                        queueGeneration: queueGeneration,
+                        queueIdentity: queueIdentity
                     )
                 else { return }
                 try await handleCampaignIdsResponse(
@@ -525,6 +542,7 @@ public class GravitySDK {
     ) async throws -> GravityDataResponse<ContentResponse>? {
         try Task.checkCancellation()
         guard checkInitialized(), Self._instance === self else { return nil }
+        let queueIdentity = offlineEventQueue.identityLifetime.snapshot()
         let raisedAt = Date()
         let request = presentationGate.scoped {
             HeadlessRequest(
@@ -537,7 +555,7 @@ public class GravitySDK {
         if let events {
             response = await repository.event(events: events, raisedAt: raisedAt,
                 pageContext: pageContext, options: request.options, customerUser: request.user,
-                raisedIdentity: request.identity)
+                raisedIdentity: request.identity, queueGeneration: offlineEventQueue.generationToken(), queueIdentity: queueIdentity)
         } else {
             response = await repository.visit(pageContext: pageContext,
                 options: request.options, customerUser: request.user,

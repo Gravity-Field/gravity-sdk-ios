@@ -26,6 +26,7 @@ internal struct EngagementTransport {
         guard (200...299).contains(response.statusCode) else {
             throw NetworkError.httpError(statusCode: response.statusCode, method: "GET", url: value)
         }
+        NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil)
     }
 
     static func isRetryable(_ error: Error) -> Bool {
@@ -35,4 +36,8 @@ internal struct EngagementTransport {
         default: return true
         }
     }
+}
+
+extension Notification.Name {
+    static let gravitySDKRequestSucceeded = Notification.Name("ai.gravityfield.GravitySDK.requestSucceeded")
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Persist event requests before delivery, keeping their known user, session and event time across retries; retain up to 500 entries for seven days by default.
+- Add queue settings and async flush, clear and pending-count controls; retry network failures and HTTP 408/429/5xx on recovery with bounded backoff. Modal visible impressions keep their existing durable store.
+- Preserve main’s live-event session behavior. Queued anonymous events can open or join their unchanged device session; events after reset, restore or a custom-user change stay anonymous and cannot replace the current user. Queued responses never show campaigns.
+
 ## 1.3.1
 
 - Show one in-app at a time: automatic presentation skips a modal, fullscreen or bottom sheet while another controller is presented over the screen, as in 1.2.0, and skips a snackbar while a controller is presented or any SDK in-app is open; a visible snackbar does not block a modal, fullscreen or bottom sheet.

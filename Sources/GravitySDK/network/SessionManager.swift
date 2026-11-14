@@ -10,10 +10,19 @@ public enum GravityUserIdError: Error, Equatable {
 
 internal protocol UserIdStorage {
     func getUserId() -> String?
+    var needsIdentityPersistence: Bool { get }
     func setUserId(_ uid: String) throws
     /// Removes any stored value, including malformed values hidden by getUserId.
     /// An already absent key is a no-op.
     func removeUserId() throws
+    func resetUserId() throws
+    func restoreUserId(_ uid: String) throws
+}
+
+internal extension UserIdStorage {
+    var needsIdentityPersistence: Bool { false }
+    func resetUserId() throws { try removeUserId() }
+    func restoreUserId(_ uid: String) throws { try setUserId(uid) }
 }
 
 /// One session initializer per anonymous identity. Network work happens
@@ -110,7 +119,7 @@ internal final class SessionManager {
                 note(nil)
             }
             // A failed disk removal is reported, but cannot resurrect memory identity.
-            try storage.removeUserId()
+            try storage.resetUserId()
         }
     }
 
@@ -124,7 +133,7 @@ internal final class SessionManager {
             let previousOnDisk = uidOnDisk
             invalidateLocked()
             session = nil
-            do { try storage.setUserId(restored) }
+            do { try storage.restoreUserId(restored) }
             catch {
                 uid = previous
                 uidOnDisk = previousOnDisk
@@ -208,7 +217,7 @@ internal final class SessionManager {
             session = user?.ses ?? session
             if let value = user?.uid, !value.isEmpty {
                 let changed = uid != value
-                let needsWrite = changed || !uidOnDisk
+                let needsWrite = changed || !uidOnDisk || storage.needsIdentityPersistence
                 uid = value
                 if needsWrite {
                     uidOnDisk = false

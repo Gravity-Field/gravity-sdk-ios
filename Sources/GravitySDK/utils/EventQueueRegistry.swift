@@ -1,0 +1,53 @@
+import Foundation
+import CryptoKit
+
+private final class WeakEventLifetime { weak var value: EventIdentityLifetime? }
+
+private final class WeakEventQueue: @unchecked Sendable {
+    weak var value: OfflineEventQueue?
+}
+
+internal enum EventQueueRegistry {
+    private static let lock = NSRecursiveLock()
+    private static var lifetimes: [String: WeakEventLifetime] = [:]
+    private static var queues: [String: WeakEventQueue] = [:]
+
+    static func queue(apiKey: String, section: String) -> OfflineEventQueue {
+        let key = SHA256.hash(data: Data((apiKey + "\n" + section).utf8)).map { String(format: "%02x", $0) }.joined()
+        lock.lock()
+        defer { lock.unlock() }
+        if let queue = queues[key]?.value { return queue }
+        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("GravitySDK/events", isDirectory: true)
+        let queue = makeQueue(fileURL: root.appendingPathComponent(key + ".json"), apiKey: apiKey)
+        let weak = WeakEventQueue()
+        weak.value = queue
+        queues[key] = weak
+        return queue
+    }
+
+    static func makeQueue(fileURL: URL, apiKey: String,
+                          report: @escaping @Sendable (String) -> Void = { _ = EventQueueDiagnostics.report($0) }) -> OfflineEventQueue {
+        let holder = WeakEventQueue()
+        let marker = fileURL.deletingLastPathComponent().appendingPathComponent("identity-lifetime.json")
+        lock.lock()
+        let lifetime: EventIdentityLifetime
+        if let existing = lifetimes[marker.path]?.value { lifetime = existing }
+        else {
+            lifetime = EventIdentityLifetime(storage: Prefs.shared)
+            let weak = WeakEventLifetime()
+            weak.value = lifetime
+            lifetimes[marker.path] = weak
+        }
+        lock.unlock()
+        let queue = OfflineEventQueue(fileURL: fileURL,
+            settings: { OfflineQueueConfiguration.shared.value }, log: { message in
+                Task { @MainActor in GravityLogger.e("EventQueue", message, sendToBack: false) }
+            }, report: report, identityLifetime: lifetime, send: { entry in
+                guard let queue = holder.value else { throw CancellationError() }
+                return try await GravityRepository.instance.sendDeferredEvent(entry, apiKey: apiKey, queue: queue)
+            })
+        holder.value = queue
+        return queue
+    }
+}

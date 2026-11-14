@@ -96,28 +96,53 @@ internal class GravityRepository {
         options: Options,
         customerUser: User?,
         identityGeneration: UInt64? = nil,
-        raisedIdentity: SessionManager.Snapshot? = nil
+        raisedIdentity: SessionManager.Snapshot? = nil,
+        queueGeneration: UInt64? = nil,
+        queueIdentity: EventIdentityLifetime.Snapshot? = nil
     ) async -> CampaignIdsResponse? {
+        let sdk = GravitySDK.instance
+        let queue = sdk.offlineEventQueue
+        let generation = queueGeneration ?? queue.generationToken()
+        let lifetime = queueIdentity ?? queue.identityLifetime.snapshot()
+        let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
+        let endpoint = "\(sdk.proxyUrl ?? BASE_URL)\(EVENT)"
+        var reservation: OfflineEventQueue.Reservation?
+        defer {
+            if let reservation { Task { await queue.release(reservation) } }
+        }
         do {
-            let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
-            let identityRequest = try await sessionManager.beginRequest(
-                customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
-            defer { sessionManager.finish(identityRequest) }
-            let requestBody = EventRequest(
-                sec: GravitySDK.instance.section,
+            try Task.checkCancellation()
+            let frozen = EventRequest(
+                sec: sdk.section,
                 device: deviceUtils.getDevice(),
                 data: events.map { EventPayload(event: $0, raisedAt: raisedAt) },
-                user: identityRequest.user,
+                user: raised.user,
                 ctx: mixPageContextAttributes(pageContext),
                 options: options
             )
-
-            let response: CampaignIdsResponse = try await performRequest(
-                endpoint: EVENT,
-                method: "POST",
-                body: requestBody
-            )
-
+            let originalBody = try jsonEncoder.encode(frozen)
+            guard let held = await queue.reserve(body: originalBody, endpoint: endpoint, generation: generation, identity: lifetime) else { return nil }
+            reservation = held
+            let identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
+            defer { sessionManager.finish(identityRequest) }
+            // Only resolve the owner; never encode the host's event objects again
+            // after the session wait. Their serialized raise-time fields are frozen.
+            var object = try JSONSerialization.jsonObject(with: originalBody) as? [String: Any] ?? [:]
+            let owner = try JSONSerialization.jsonObject(with: jsonEncoder.encode(identityRequest.user))
+            let previousOwner = object["user"] as? NSDictionary
+            let body: Data
+            if previousOwner == owner as? NSDictionary { body = originalBody }
+            else {
+                object["user"] = owner
+                body = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
+            }
+            let liveIdentity = queue.identityLifetime.snapshot()
+            guard let delivery = await queue.sendReserved(held, body: body, identity: liveIdentity, sender: { entry in
+                guard queue.generationToken() == generation else { throw CancellationError() }
+                return try await self.sendQueuedEvent(entry, apiKey: sdk.apiKey)
+            }), delivery.allowsResponse else { return nil }
+            let response = try jsonDecoder.decode(CampaignIdsResponse.self, from: delivery.data)
             guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
             try Task.checkCancellation()
             return response
@@ -330,6 +355,81 @@ internal class GravityRepository {
         sessionManager.cachedUser(customUser: customerUser)
     }
 
+    func sendQueuedEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, notifyRecovery: Bool = true) async throws -> Data {
+        try Task.checkCancellation()
+        guard let url = URL(string: entry.endpoint),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
+            throw NetworkError.invalidURL(entry.endpoint)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.httpBody = entry.body
+        logHttpRequest(request: request)
+        let data: Data
+        let response: URLResponse
+        do { (data, response) = try await urlSession.data(for: request) }
+        catch let error as URLError {
+            throw NetworkError.transportFailure(error, method: "POST", url: entry.endpoint)
+        }
+        guard let response = response as? HTTPURLResponse else { throw NetworkError.invalidResponse }
+        logHttpResponse(response: response, data: data, method: "POST")
+        guard (200...299).contains(response.statusCode) else { throw NetworkError.httpError(statusCode: response.statusCode, method: "POST", url: entry.endpoint) }
+        if notifyRecovery { NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil) }
+        return data
+    }
+
+    private struct DeferredEventResponse: Decodable { let user: User? }
+
+    func sendDeferredEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, queue: OfflineEventQueue) async throws -> Data {
+        try Task.checkCancellation()
+        let generation = queue.generationToken()
+        guard var body = try JSONSerialization.jsonObject(with: entry.body) as? [String: Any] else { throw NetworkError.invalidResponse }
+        let user = body["user"] as? [String: Any] ?? [:]
+        let session = sessionManager.snapshot(customUser: nil)
+        let lifetime = queue.identityLifetime.snapshot()
+        func sameOwner() -> Bool {
+            sessionManager.isCurrent(session.generation) && queue.generationToken() == generation
+                && queue.identityLifetime.matches(entry.identityLifetime, process: lifetime.processToken)
+        }
+        var proposed = entry.body
+        var lease: SessionManager.Request?
+        defer { if let lease { sessionManager.finish(lease) } }
+        if !(user["custom"] is String || user["uid"] is String), entry.finalAnonymous != true,
+           await queue.allowsBinding(entry) {
+            let request = try await sessionManager.beginRequest(customUser: nil,
+                generation: session.generation, raisedIdentity: session)
+            lease = request
+            if sameOwner() {
+                body["user"] = try JSONSerialization.jsonObject(with: jsonEncoder.encode(request.user))
+                proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+            }
+        } else if user["ses"] as? String == nil,
+                  let uid = user["uid"] as? String, uid == session.user.uid {
+            _ = await sessionManager.getUserId()
+            try Task.checkCancellation()
+            let current = sessionManager.snapshot(customUser: nil).user
+            if uid == current.uid, let currentSession = current.ses {
+                var sameUser = user
+                sameUser["ses"] = currentSession
+                body["user"] = sameUser
+                proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+            }
+        }
+        guard let resolved = try await queue.resolveBody(id: entry.id, body: proposed, generation: generation) else {
+            throw CancellationError()
+        }
+        try Task.checkCancellation()
+        let data = try await sendQueuedEvent(resolved, apiKey: apiKey, notifyRecovery: false)
+        if let lease, sameOwner(), resolved.finalAnonymous != true,
+           let response = try? jsonDecoder.decode(DeferredEventResponse.self, from: data) {
+            _ = saveUserIfNeeded(request: lease, contentResponseUser: response.user)
+        }
+        // Queued campaigns never enter the presentation pipeline.
+        return data
+    }
+
     private func mixPageContextAttributes(_ pageContext: PageContext)
         -> PageContext
     {
@@ -448,6 +548,7 @@ internal class GravityRepository {
             throw NetworkError.httpError(statusCode: httpResponse.statusCode, method: method, url: url.absoluteString)
         }
         
+        NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil)
         return (data, httpResponse)
     }
 
