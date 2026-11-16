@@ -82,7 +82,9 @@ internal final class AssistantController: ObservableObject {
 
     /// Dialog step number, used to keep message and block ids unique.
     private var turn: Int64 = 0
-    private var threadId: String?
+
+    /// Chat session id; a new one is created whenever the dialog is cleared.
+    private var threadId = UUID().uuidString
 
     /// Last question, resent by retry after an error.
     private var lastQuestion: String?
@@ -158,14 +160,14 @@ internal final class AssistantController: ObservableObject {
         openContext = nil
     }
 
-    /// Clears the dialog and returns to the start screen.
+    /// Ends the current dialog and starts a new one on the start screen.
     func startNewChat() {
         endDialog()
     }
 
     /// Sends `dialogEnd` if a question was asked, then clears the dialog.
     private func endDialog() {
-        if threadId != nil { track(.dialogEnd) }
+        if dialogContext != nil { track(.dialogEnd) }
         clearDialog()
     }
 
@@ -175,7 +177,7 @@ internal final class AssistantController: ObservableObject {
         requestTask = nil
 
         epoch += 1
-        threadId = nil
+        threadId = UUID().uuidString
         lastQuestion = nil
         dialogContext = nil
         usedBlockIds.removeAll()
@@ -229,7 +231,7 @@ internal final class AssistantController: ObservableObject {
         dialogState.isSending = true
         dialogState.errorText = nil
 
-        // Track only after request(): it sets threadId and the dialog context used by the event.
+        // Track only after request(): it sets the dialog context used by the event.
         if request(message) {
             track(.messageSent, messageId: messageId)
         }
@@ -253,15 +255,12 @@ internal final class AssistantController: ObservableObject {
         }
         dialogContext = context
 
-        let currentThreadId = threadId ?? UUID().uuidString
-        threadId = currentThreadId
-
         let requestEpoch = epoch
         turn += 1
         let requestTurn = turn
 
         let payload = ShoppingGenerateRequest(
-            threadId: currentThreadId,
+            threadId: threadId,
             resourceId: context.uid,
             messages: [ShoppingMessage(role: "user", content: message)],
             runtimeContext: ShoppingRuntimeContext(
@@ -458,6 +457,9 @@ internal final class AssistantController: ObservableObject {
         }
         if timeoutMillis <= 0 {
             return invalidConfiguration("timeoutMillis must be positive")
+        }
+        if productBlockBuilder == nil || actionHandler == nil {
+            return invalidConfiguration("Product block builder or action handler is not registered")
         }
 
         generation += 1

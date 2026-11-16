@@ -262,11 +262,19 @@ public class GravitySDK {
 
         guard changed else { return }
 
-        // Close before reset: close analytics needs the dialog context that reset() erases.
-        Task { @MainActor in
-            closeAssistant()
-            assistantController.reset()
+        // Synchronous on the main thread: a queued reset would cancel a prepareAssistant started right after setUser.
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { resetAssistantForNewUser() }
+        } else {
+            Task { @MainActor in resetAssistantForNewUser() }
         }
+    }
+
+    /// Closes the chat before the reset: close analytics needs the dialog context that reset() erases.
+    @MainActor
+    private func resetAssistantForNewUser() {
+        closeAssistant()
+        assistantController.reset()
     }
 
     public func setNotificationPermissionStatus(
@@ -594,6 +602,7 @@ public class GravitySDK {
 
     /// Loads the assistant start screen for the given page.
     /// Show the assistant entry point only after this returns `.ready`.
+    /// The product block builder and the action handler must be registered beforehand.
     @MainActor
     public func prepareAssistant(
         assistantSelector: String,
@@ -684,12 +693,21 @@ public class GravitySDK {
         }
 
         assistantPresentation = nil
-        lockPresentationByAssistant = false
 
         // Track the close now, not in the dismiss completion: a following reset() would erase the dialog context.
-        hosting.onDismissed = nil
-        hosting.dismiss(animated: true, completion: completion)
+        hosting.onDismissed = { [weak self] in self?.releaseAssistantLock() }
+        hosting.dismiss(animated: true) { [weak self] in
+            self?.releaseAssistantLock()
+            completion?()
+        }
         assistantController.onAssistantClosed()
+    }
+
+    /// Releases the assistant lock once the closed chat is fully dismissed, unless a new chat is already presented.
+    @MainActor
+    private func releaseAssistantLock() {
+        guard assistantPresentation == nil else { return }
+        lockPresentationByAssistant = false
     }
 
     /// Reports an impression or tap on an assistant product card. A tap may close the chat

@@ -87,6 +87,7 @@ internal final class AssistantRepository {
         return URLSession(configuration: configuration)
     }()
 
+    /// Sends a question to Shopping API. A cancelled request fails with `network` without reporting an error.
     func generate(_ request: ShoppingGenerateRequest) async -> ShoppingGenerateOutcome {
         do {
             guard let url = URL(string: ASSISTANT_BASE_URL + GENERATE) else {
@@ -116,6 +117,10 @@ internal final class AssistantRepository {
             }
 
             return parse(data)
+        } catch let error as URLError where error.code == .cancelled {
+            return .failure(.network)
+        } catch is CancellationError {
+            return .failure(.network)
         } catch let error as URLError {
             let code: AssistantErrorCode = error.code == .timedOut ? .timeout : .network
             return failure(code, error.localizedDescription)
