@@ -37,6 +37,9 @@ internal enum QueueReport: Equatable, Sendable {
     /// A 2xx answer to an event could not be read whole: `length` is its size in bytes and
     /// `error` the decoding error type (`DecodingError.<case>`); never the body itself.
     case unreadableResponse(length: Int, error: String)
+    /// An event sent without the queue (queue off, body over the persistence limit) was
+    /// rejected with `status`; `error` is the failure description. No queue entry was dropped.
+    case rejectedOutsideQueue(status: Int?, error: String)
     /// An event body over the persistence limit went out without the queue.
     case bodyTooLarge
     /// A TLS failure: the same warning type as any other request's TLS failure.
@@ -95,6 +98,9 @@ internal enum QueueReport: Equatable, Sendable {
         case .unreadableResponse(let length, let error):
             return queue("Event response unreadable", .warning,
                          ["length": String(length), "error": Self.boundedDescription(error)])
+        case .rejectedOutsideQueue(let status, let error):
+            return queue("Event rejected" + (status.map { ": HTTP \($0)" } ?? ""), .warning,
+                         ["error": Self.boundedDescription(error)])
         case .bodyTooLarge:
             return queue("Event too large to persist", .warning)
         case .tls:

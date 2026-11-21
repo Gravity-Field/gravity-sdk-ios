@@ -144,6 +144,16 @@ internal class GravityRepository {
         }
     }
 
+    /// The queue an event is written to, its generation when the event was raised, and the API
+    /// key and section of that queue's SDK instance, so the event stays in the namespace it was
+    /// raised for even after another `initialize`.
+    struct EventSubmission {
+        let queue: OfflineEventQueue
+        let generation: UInt64
+        let apiKey: String
+        let section: String
+    }
+
     func event(
         events: [TriggerEvent],
         raisedAt: Date,
@@ -152,12 +162,12 @@ internal class GravityRepository {
         customerUser: User?,
         identityGeneration: UInt64? = nil,
         raisedIdentity: SessionManager.Snapshot? = nil,
-        queueGeneration: UInt64? = nil,
+        submission: EventSubmission? = nil,
         queueIdentity: EventIdentityLifetime.Snapshot? = nil
     ) async -> CampaignIdsResponse? {
-        let sdk = GravitySDK.instance
-        let queue = sdk.offlineEventQueue
-        let generation = queueGeneration ?? queue.generationToken()
+        let submission = submission ?? GravitySDK.instance.eventSubmission()
+        let queue = submission.queue
+        let generation = submission.generation
         let lifetime = queueIdentity ?? queue.identityLifetime.snapshot()
         let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
         var reservation: OfflineEventQueue.Reservation?
@@ -167,7 +177,7 @@ internal class GravityRepository {
         do {
             try Task.checkCancellation()
             let frozen = EventRequest(
-                sec: sdk.section,
+                sec: submission.section,
                 device: deviceUtils.getDevice(),
                 data: events.map { EventPayload(event: $0, raisedAt: raisedAt) },
                 user: raised.user,
@@ -194,7 +204,7 @@ internal class GravityRepository {
             let liveIdentity = queue.identityLifetime.snapshot()
             guard let delivery = await queue.sendReserved(held, body: body, identity: liveIdentity, sender: { entry in
                 guard queue.generationToken() == generation else { throw CancellationError() }
-                return try await self.sendQueuedEvent(entry, apiKey: sdk.apiKey)
+                return try await self.sendQueuedEvent(entry, apiKey: submission.apiKey)
             }), delivery.allowsResponse else { return nil }
             // Delivered whatever the body: an empty or unreadable answer has no campaigns and no
             // user, so no identity is taken from it and the session lease ends with `finish`.

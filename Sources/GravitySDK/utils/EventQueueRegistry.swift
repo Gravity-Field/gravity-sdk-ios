@@ -109,23 +109,34 @@ internal enum EventQueueRegistry {
         return succeeded
     }
 
+    /// The identity lifetime the queues of the namespace root share, made if none is alive. The
+    /// SDK before `initialize` ends it on identity changes without opening a queue.
+    static func sharedIdentityLifetime() -> EventIdentityLifetime {
+        lock.lock()
+        defer { lock.unlock() }
+        return identityLifetime(in: root)
+    }
+
+    /// The lifetime shared by the queues in `directory`, made if none is alive.
+    private static func identityLifetime(in directory: URL) -> EventIdentityLifetime {
+        let marker = directory.appendingPathComponent("identity-lifetime.json")
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = lifetimes[marker.path]?.value { return existing }
+        let lifetime = EventIdentityLifetime(storage: Prefs.shared)
+        let weak = WeakEventLifetime()
+        weak.value = lifetime
+        lifetimes[marker.path] = weak
+        return lifetime
+    }
+
     /// Warning: `clearQueue` scans the directory of every queue made here and deletes each
     /// `<64 hex>.json` file in it that no open queue owns. Put a queue only in a directory that
     /// holds nothing else of that name.
     static func makeQueue(fileURL: URL, apiKey: String,
                           report: @escaping @Sendable (QueueReport) -> Void = { _ = GravityRepository.instance.reportEventQueue($0) }) -> OfflineEventQueue {
         let holder = WeakEventQueue()
-        let marker = fileURL.deletingLastPathComponent().appendingPathComponent("identity-lifetime.json")
-        lock.lock()
-        let lifetime: EventIdentityLifetime
-        if let existing = lifetimes[marker.path]?.value { lifetime = existing }
-        else {
-            lifetime = EventIdentityLifetime(storage: Prefs.shared)
-            let weak = WeakEventLifetime()
-            weak.value = lifetime
-            lifetimes[marker.path] = weak
-        }
-        lock.unlock()
+        let lifetime = identityLifetime(in: fileURL.deletingLastPathComponent())
         let queue = OfflineEventQueue(fileURL: fileURL,
             settings: { OfflineQueueConfiguration.shared.value }, log: { message in
                 Task { @MainActor in GravityLogger.e("EventQueue", message, sendToBack: false) }

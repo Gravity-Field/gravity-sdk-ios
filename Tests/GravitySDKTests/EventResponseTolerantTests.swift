@@ -238,10 +238,29 @@ extension EventResponseTolerantTests {
         XCTAssertEqual(noContent.reports, [])
     }
 
+    /// The first unreadable answer comes to an online `event()`, the second to a queued event:
+    /// the two paths share the one warning per launch.
     func testUnreadableResponseWarnsOncePerLaunchAcrossPaths() async throws {
-        let first = try await deliverOne(answer: .init(json: [:], rawBody: Data("<html>".utf8)))
+        let fixture = TemporarySDKFixture()
+        let sdk = fixture.initialize()
+        await sdk.offlineEventQueue.stop()
+        let online = QueueReportSink()
+        sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: fixture.root.appendingPathComponent("events.json"),
+            apiKey: fixture.apiKey, report: online.add)
+        let server = try RecordingServer()
+        try await server.start()
+        defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        defer { sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: nil) }
+        sdk.setUser(userId: "known", sessionId: "known-session")
+        server.setResponseHandler { _ in .init(json: [:], rawBody: Data("<html>".utf8)) }
+        let response = await GravityRepository.instance.event(events: [CustomEvent(type: "a", name: "a")], raisedAt: Date(),
+            pageContext: page, options: Options(), customerUser: nil)
+        XCTAssertNil(response)
+        XCTAssertEqual(online.reports, [.unreadableResponse(length: 6, error: "DecodingError.dataCorrupted")],
+                       "control: the online answer took the warning")
+        await sdk.offlineEventQueue.stop()
         let second = try await deliverOne(answer: .init(json: [:], rawBody: Data("nope".utf8)))
-        XCTAssertEqual(first.reports.count, 1)
         XCTAssertEqual(second.reports, [], "one unreadable-response warning per launch")
         XCTAssertEqual(second.pending, 0)
     }

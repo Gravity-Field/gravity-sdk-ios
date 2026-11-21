@@ -20,7 +20,37 @@ public class GravitySDK {
     private let presentationRevision = PresentationRevision()
     private let inAppPresentations = InAppPresentationRegistry()
     internal var campaignDelayTiming = CampaignDelayTiming()
-    internal lazy var offlineEventQueue = EventQueueRegistry.queue(apiKey: apiKey, section: section)
+    private let offlineEventQueueLock = NSLock()
+    private var _offlineEventQueue: OfflineEventQueue?
+    /// The `/event` queue of this API key and section, opened on first use. The SDK before
+    /// `initialize` never opens one.
+    internal var offlineEventQueue: OfflineEventQueue {
+        get {
+            offlineEventQueueLock.lock()
+            defer { offlineEventQueueLock.unlock() }
+            if let queue = _offlineEventQueue { return queue }
+            let queue = EventQueueRegistry.queue(apiKey: apiKey, section: section)
+            _offlineEventQueue = queue
+            return queue
+        }
+        set {
+            offlineEventQueueLock.lock()
+            _offlineEventQueue = newValue
+            offlineEventQueueLock.unlock()
+        }
+    }
+    /// Tests: this instance has opened its queue.
+    internal var hasOfflineEventQueueForTests: Bool {
+        offlineEventQueueLock.lock()
+        defer { offlineEventQueueLock.unlock() }
+        return _offlineEventQueue != nil
+    }
+    /// The SDK before `initialize` (`GravitySDK.instance` then): it has no queue of its own.
+    private var isUninitializedPlaceholder = false
+    /// The identity lifetime of queued events: the queue's, or the shared one before `initialize`.
+    internal var eventIdentityLifetime: EventIdentityLifetime {
+        isUninitializedPlaceholder ? EventQueueRegistry.sharedIdentityLifetime() : offlineEventQueue.identityLifetime
+    }
 
     internal init(
         apiKey: String,
@@ -83,7 +113,12 @@ public class GravitySDK {
 
     private static let uninitializedInstance: GravitySDK = {
         GravityLogger.configure(.error)
-        return GravitySDK(
+        return makeUninitializedPlaceholder()
+    }()
+
+    /// An SDK like the one `GravitySDK.instance` returns before `initialize`.
+    internal static func makeUninitializedPlaceholder() -> GravitySDK {
+        let sdk = GravitySDK(
             apiKey: "",
             section: "",
             gravityEventCallback: nil,
@@ -91,7 +126,9 @@ public class GravitySDK {
             productFilter: nil,
             uiSettings: nil
         )
-    }()
+        sdk.isUninitializedPlaceholder = true
+        return sdk
+    }
 
     public static var isInitialized: Bool { _instance != nil }
 
@@ -280,7 +317,8 @@ public class GravitySDK {
     /// send time; it stays across later `initialize` calls. Nil removes the proxy (Gravity API),
     /// as on Android and in 1.3.1; on Flutter nil keeps it. Removing it is a route change too.
     /// A new or removed `proxyUrl` ends a configuration or network pause of the event queue (a
-    /// server or `Retry-After` pause stays); the same route again changes nothing.
+    /// server or `Retry-After` pause stays); the same route again changes nothing. Before the
+    /// first `initialize` the call is ignored, as in 1.3.1: there is no route to keep yet.
     public func setOptions(
         options: Options?,
         contentSettings: ContentSettings?,
@@ -291,6 +329,8 @@ public class GravitySDK {
         self.options = options ?? Options()
         self.contentSettings = contentSettings ?? ContentSettings()
         self.proxyUrl = proxyUrl
+        // The SDK before `initialize` has no queue and opens none.
+        if isUninitializedPlaceholder { return }
         // Compared with the route the queue saw last, so the same proxyUrl set again (on every
         // screen) lifts nothing. Marked before returning: a configuration answer to a send begun
         // on the old route sets no pause (S9).
@@ -306,7 +346,7 @@ public class GravitySDK {
 
         presentationGate.scoped {
             if _user?.custom != userId || _user?.ses != sessionId {
-                offlineEventQueue.identityLifetime.endInMemory()
+                eventIdentityLifetime.endInMemory()
                 presentationGate.reset()
                 presentationRevision.invalidate()
                 repository.sessionManager.invalidate()
@@ -338,7 +378,7 @@ public class GravitySDK {
     /// Available before initialization.
     public func resetUser() async throws {
         try presentationGate.scoped {
-            try offlineEventQueue.identityLifetime.end {
+            try eventIdentityLifetime.end {
                 _user = nil
                 presentationGate.reset()
                 presentationRevision.invalidate()
@@ -361,7 +401,7 @@ public class GravitySDK {
             throw GravityUserIdError.invalidUserId
         }
         try presentationGate.scoped {
-            try offlineEventQueue.identityLifetime.end {
+            try eventIdentityLifetime.end {
                 _user = nil
                 presentationGate.reset()
                 presentationRevision.invalidate()
@@ -495,8 +535,10 @@ public class GravitySDK {
     ) -> Task<Void, Never>? {
         guard checkInitialized() else { return nil }
         // The event happened now; events without their own eventTime are sent with it
-        let queueGeneration = offlineEventQueue.generationToken()
-        let queueIdentity = offlineEventQueue.identityLifetime.snapshot()
+        // This instance's queue and its generation: the event is checked against the queue it
+        // was raised for, also when another `initialize` comes before it is sent.
+        let submission = eventSubmission()
+        let queueIdentity = submission.queue.identityLifetime.snapshot()
         let raisedAt = Date()
 
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: false)
@@ -512,7 +554,7 @@ public class GravitySDK {
                         customerUser: requestUser,
                         identityGeneration: raisedIdentity.generation,
                         raisedIdentity: raisedIdentity,
-                        queueGeneration: queueGeneration,
+                        submission: submission,
                         queueIdentity: queueIdentity
                     )
                 else { return }
@@ -577,7 +619,8 @@ public class GravitySDK {
     ) async throws -> GravityDataResponse<ContentResponse>? {
         try Task.checkCancellation()
         guard checkInitialized(), Self._instance === self else { return nil }
-        let queueIdentity = offlineEventQueue.identityLifetime.snapshot()
+        let submission = eventSubmission()
+        let queueIdentity = submission.queue.identityLifetime.snapshot()
         let raisedAt = Date()
         let request = presentationGate.scoped {
             HeadlessRequest(
@@ -590,7 +633,7 @@ public class GravitySDK {
         if let events {
             response = await repository.event(events: events, raisedAt: raisedAt,
                 pageContext: pageContext, options: request.options, customerUser: request.user,
-                raisedIdentity: request.identity, queueGeneration: offlineEventQueue.generationToken(), queueIdentity: queueIdentity)
+                raisedIdentity: request.identity, submission: submission, queueIdentity: queueIdentity)
         } else {
             response = await repository.visit(pageContext: pageContext,
                 options: request.options, customerUser: request.user,
@@ -1522,6 +1565,18 @@ public class GravitySDK {
         return topController
     }
     
+    /// The queue, generation, API key and section an event raised now is sent with. A reference
+    /// to the SDK kept from before `initialize` sends with the current instance, as in 1.3.1,
+    /// and opens no queue of its own.
+    internal func eventSubmission() -> GravityRepository.EventSubmission {
+        if isUninitializedPlaceholder, let current = Self._instance, current !== self {
+            return current.eventSubmission()
+        }
+        let queue = offlineEventQueue
+        return GravityRepository.EventSubmission(queue: queue, generation: queue.generationToken(),
+                                                 apiKey: apiKey, section: section)
+    }
+
     @discardableResult
     private func checkInitialized(_ caller: String = #function) -> Bool {
         guard Self.isInitialized else {

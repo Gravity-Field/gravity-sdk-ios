@@ -381,6 +381,26 @@ final class EventQueueStoreTests: XCTestCase {
         await liveQueue.stop()
     }
 
+    /// The sweep is no part of sending: a queue that is off still deletes the old files of other
+    /// namespaces when it starts, and keeps the recent ones.
+    func testOldNamespaceFilesExpireWhileTheQueueIsDisabled() async throws {
+        let clocks = TestClocks()
+        let old = root.appendingPathComponent(String(repeating: "a", count: 64) + ".json")
+        let recent = root.appendingPathComponent(String(repeating: "b", count: 64) + ".json")
+        for (url, age) in [(old, 8.0), (recent, 1.0)] {
+            try Data("[]".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: clocks.wall.addingTimeInterval(-age * 86_400)],
+                                                  ofItemAtPath: url.path)
+        }
+        let ownFile = root.appendingPathComponent(String(repeating: "d", count: 64) + ".json")
+        let queue = OfflineEventQueue(fileURL: ownFile, settings: { try! OfflineQueueSettings(enabled: false) },
+            now: { clocks.wall }, monitorFactory: { nil }, send: { _ in XCTFail("nothing is sent"); return .ok() })
+        await queue.start()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path), "an old namespace expires with the queue off")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path))
+        await queue.stop()
+    }
+
     func testOldNamespaceFilesWithImplausibleTimesAreDatedAndExpireOneTtlLater() async throws {
         let beforeSync = root.appendingPathComponent(String(repeating: "a", count: 64) + ".json")
         let old = root.appendingPathComponent(String(repeating: "b", count: 64) + ".json")

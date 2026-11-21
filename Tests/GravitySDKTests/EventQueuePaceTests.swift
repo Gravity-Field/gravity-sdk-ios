@@ -138,7 +138,32 @@ final class EventQueuePaceTests: XCTestCase {
         await q.stop()
     }
 
-    func testMonotonicClockIncludesSleep() {
+    /// A pause that begins during the pace wait (here an online 503) stops the pass: the next
+    /// queued event is not sent when the wait ends.
+    func testPauseStartedDuringPaceWaitStopsThePass() async throws {
+        try write(3)
+        let waiting = TestRequestRecorder<UInt64>()
+        let gate = TestRequestRecorder<Bool>()
+        let sender = ScriptedSender([.success(.ok()), .success(.status(503))])
+        let q = queue(sender) { nanos in
+            waiting.append(nanos)
+            while gate.values.isEmpty { try await Task.sleep(nanoseconds: 1_000_000) }
+        }
+        let flush = Task { await q.flush() }
+        await eventually { waiting.values.count == 1 }
+        _ = await q.submit(body: eventBody("online"), generation: q.generationToken())
+        let kind = await q.pauseKindForTests()
+        XCTAssertEqual(kind, .server, "control: the online 503 started a server pause")
+        gate.append(true)
+        await flush.value
+        let sends = await sender.count
+        XCTAssertEqual(sends, 2, "one queued send and the online one; the pass stopped after the wait")
+        let pending = await q.pendingCount()
+        XCTAssertEqual(pending, 3, "two queued events left and the online one kept")
+        await q.stop()
+    }
+
+    func testMonotonicClockIsNotBehindUptime() {
         // `systemUptime` stops while the device sleeps; CLOCK_MONOTONIC does not, so it is never behind.
         XCTAssertGreaterThanOrEqual(MonotonicClock.now(), ProcessInfo.processInfo.systemUptime - 1)
     }

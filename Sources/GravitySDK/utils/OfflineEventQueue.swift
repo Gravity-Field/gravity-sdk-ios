@@ -270,6 +270,8 @@ internal actor OfflineEventQueue {
     /// app extension) the queue stays in the state it starts in.
     func start(initialForeground: @Sendable () async -> Bool) async {
         suspended = false
+        // Old namespaces go whether or not this queue sends (`enabled: false` included).
+        sweepOldNamespaces()
         if observers.isEmpty {
             foregroundSignal.reset()
             let center = NotificationCenter.default
@@ -392,10 +394,7 @@ internal actor OfflineEventQueue {
     /// Not a host flush: every other pause and a storage backoff are respected.
     func settingsChanged() async {
         pause.networkRecovered()
-        retryTask?.cancel()
-        retryTask = nil
-        retryTimerId = nil
-        retryDeadline = nil
+        cancelRetryTimer()
         if !suspended { await runDrain(force: false) }
     }
 
@@ -612,10 +611,7 @@ internal actor OfflineEventQueue {
     /// `OfflineQueueError.storageUnavailable` when the empty state could not be written.
     func clear() throws {
         epoch.advance()
-        retryTask?.cancel()
-        retryTask = nil
-        retryTimerId = nil
-        retryDeadline = nil
+        cancelRetryTimer()
         drain?.task.cancel()
         flights.values.forEach { $0.task?.cancel() }
         reserved = []
@@ -669,10 +665,7 @@ internal actor OfflineEventQueue {
             scheduleRetry()
             return
         }
-        retryTask?.cancel()
-        retryTask = nil
-        retryTimerId = nil
-        retryDeadline = nil
+        cancelRetryTimer()
         let id = UUID()
         let task = Task { await self.drainEntries(force: force) }
         drain = (id, task)
@@ -831,7 +824,10 @@ internal actor OfflineEventQueue {
         }
         // A failed attempt alone is never reported: network failures are silent, TLS is one
         // shared warning, a local failure is reported by type, drops go into the summary.
-        guard queued else { reportUnqueued(failure, description: description, drops: &drops); return AttemptOutcome() }
+        guard queued else {
+            reportUnqueued(failure, description: description, queueTried: rewriteProcess != nil, drops: &drops)
+            return AttemptOutcome()
+        }
         reportDeviceFailure(failure, description: description)
         switch failure.kind {
         case .network:
@@ -919,8 +915,11 @@ internal actor OfflineEventQueue {
     }
 
     /// An online send that is not in the queue (queue off, body too large, write refused and not
-    /// made up for): reported by the general rules, without a pause or an attempt count.
-    private func reportUnqueued(_ failure: EventFailure, description: String, drops: inout DropSummary) {
+    /// made up for): reported by the general rules, without a pause or an attempt count. A
+    /// rejection goes into the drop summary only when the queue tried to hold the event
+    /// (`queueTried`: its write was refused); without the queue nothing was dropped from it, so
+    /// it is the rejected event's own report.
+    private func reportUnqueued(_ failure: EventFailure, description: String, queueTried: Bool, drops: inout DropSummary) {
         switch failure.kind {
         case .network, .local:
             reportDeviceFailure(failure, description: description)
@@ -929,7 +928,8 @@ internal actor OfflineEventQueue {
         case .configuration:
             if ReportOnceFlag.configuration.claim() { report(.configurationRefused(status: failure.status ?? 0)) }
         case .rejected:
-            drops.add(.rejected, status: failure.status, error: description)
+            if queueTried { drops.add(.rejected, status: failure.status, error: description) }
+            else { report(.rejectedOutsideQueue(status: failure.status, error: description)) }
         }
     }
 
@@ -996,8 +996,8 @@ internal actor OfflineEventQueue {
     private func load(force: Bool = false) throws {
         if clearNeedsPersistence { try persist([], operation: .delete); clearNeedsPersistence = false }
         guard !loaded else { return }
-        if !force, storageBackingOff { throw StorageBackoff() }
         sweepOldNamespaces()
+        if !force, storageBackingOff { throw StorageBackoff() }
         let data: Data
         do { data = try read(fileURL) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
@@ -1049,7 +1049,8 @@ internal actor OfflineEventQueue {
     }
 
     /// I6: queue files of other API-key/section namespaces cannot be sent by this queue. Once,
-    /// at the first load, those older than the delivery TTL are deleted; this file and the files
+    /// at `start` or the first load, whether the queue is enabled or not, those older than the
+    /// delivery TTL are deleted; this file and the files
     /// of queues open in this process stay. Deletion failures are ignored. Nothing is deleted while
     /// the clock is not set. Once it is, a file last changed before it was set or in the future
     /// gets the current time as its modification date and is kept, so it expires one TTL later.

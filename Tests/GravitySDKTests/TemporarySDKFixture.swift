@@ -18,10 +18,32 @@ final class TemporarySDKFixture {
         let sdk = GravitySDK(apiKey: apiKey, section: section, gravityEventCallback: callback,
             productViewBuilder: nil, productFilter: nil, uiSettings: nil, visibleImpressionStore: store)
         sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: root.appendingPathComponent("events.json"), apiKey: apiKey)
+        if !forcesForeground {
+            forcesForeground = true
+            Self.foregroundLock.lock()
+            if Self.forcingFixtures == 0 { Self.savedForeground = GravitySDK.initialForegroundForTests }
+            Self.forcingFixtures += 1
+            Self.foregroundLock.unlock()
+        }
         GravitySDK.initialForegroundForTests = true
         GravitySDK.initialize(sdk)
         return sdk
     }
 
-    deinit { try? FileManager.default.removeItem(at: root) }
+    /// The fixture starts its queues in the foreground; the value before the first live fixture
+    /// (nil: the real application state) comes back when the last one goes.
+    private var forcesForeground = false
+    private static let foregroundLock = NSLock()
+    private static var forcingFixtures = 0
+    private static var savedForeground: Bool?
+
+    deinit {
+        if forcesForeground {
+            Self.foregroundLock.lock()
+            Self.forcingFixtures -= 1
+            if Self.forcingFixtures == 0 { GravitySDK.initialForegroundForTests = Self.savedForeground }
+            Self.foregroundLock.unlock()
+        }
+        try? FileManager.default.removeItem(at: root)
+    }
 }

@@ -257,8 +257,9 @@ final class OfflineQueueBackgroundTests: XCTestCase {
     }
 
     func testSdkStartsQueueInTheInitialApplicationState() async throws {
+        let previousForeground = GravitySDK.initialForegroundForTests
         GravitySDK.initialForegroundForTests = false
-        defer { GravitySDK.initialForegroundForTests = true }
+        defer { GravitySDK.initialForegroundForTests = previousForeground }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = VisibleImpressionStore(fileURL: root.appendingPathComponent("queue.json"))

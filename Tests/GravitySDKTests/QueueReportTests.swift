@@ -179,6 +179,27 @@ final class QueueReportTests: XCTestCase {
         await queue.stop()
     }
 
+    /// An online 4xx sent without the queue (queue off, body over 64 KB) dropped nothing from
+    /// a queue: it is reported as a rejected event, not as a queue drop summary.
+    func testOnlineRejectedEventWithoutTheQueueIsNotADropSummary() async throws {
+        let sink = QueueReportSink()
+        let off = OfflineQueueSettings.self
+        let disabled = OfflineEventQueue(fileURL: file, settings: { try! off.init(enabled: false) }, report: sink.add,
+                                         monitorFactory: { nil }, send: { _ in .status(400) })
+        _ = await disabled.submit(body: eventBody(), generation: disabled.generationToken())
+        XCTAssertEqual(sink.reports, [.rejectedOutsideQueue(status: 400, error: "HTTP 400")])
+        await disabled.stop()
+
+        let large = QueueReportSink()
+        let queue = OfflineEventQueue(fileURL: file, report: large.add, monitorFactory: { nil },
+                                      send: { _ in .status(422) })
+        let padding = String(repeating: "x", count: OfflineEventQueue.maxPersistedBodyBytes)
+        _ = await queue.submit(body: eventBody(padding), generation: queue.generationToken())
+        XCTAssertEqual(large.reports, [.bodyTooLarge, .rejectedOutsideQueue(status: 422, error: "HTTP 422")])
+        XCTAssertFalse(large.reports.contains { $0.diagnostic.text.contains("dropped") })
+        await queue.stop()
+    }
+
     func testOnlineRejectedEntryIsReportedAtOnce() async throws {
         let sink = QueueReportSink()
         let queue = OfflineEventQueue(fileURL: file, report: sink.add, monitorFactory: { nil },
@@ -228,7 +249,7 @@ final class QueueReportTests: XCTestCase {
         XCTAssertEqual(sink.reports, [
             .serverIncident(status: 503, retryAfter: nil),
             .serverIncident(status: 429, retryAfter: 30),
-            .dropped(.rejected, count: 1, status: 400, errors: ["HTTP 400"]),
+            .rejectedOutsideQueue(status: 400, error: "HTTP 400"),
             .configurationRefused(status: 401),
             .localFailure(type: "NetworkError.invalidURL"),
         ], "configuration is refused once per launch and a network failure is silent")
@@ -380,6 +401,8 @@ final class QueueReportTests: XCTestCase {
             (.unreadableResponse(length: 6, error: "DecodingError.dataCorrupted"), "[EventQueue] Event response unreadable",
              "warning", ["length": "6", "error": "DecodingError.dataCorrupted"]),
             (.bodyTooLarge, "[EventQueue] Event too large to persist", "warning", [:]),
+            (.rejectedOutsideQueue(status: 400, error: "HTTP 400"), "[EventQueue] Event rejected: HTTP 400", "warning",
+             ["error": "HTTP 400"]),
             (.tls, "[Network.tls] TLS handshake failed", "warning", [:]),
         ]
         for (index, item) in cases.enumerated() {

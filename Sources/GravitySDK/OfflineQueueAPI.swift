@@ -12,8 +12,11 @@ import Foundation
 ///
 /// Queued events are sent at most 5 per second. Only a successful online `/visit`, `/choose` or
 /// `/event` request wakes the queue early. Such a request, a restored network, the return to the
-/// foreground, a new or removed `proxyUrl` and a settings change end only a pause after a network
-/// failure; a pause after a server error or one asked for with `Retry-After` runs to its end.
+/// foreground and a settings change end only a pause after a network failure; a pause after a
+/// server error or one asked for with `Retry-After` runs to its end. A pause after a configuration
+/// error (401, 403, 404, 407, 3xx) ends with a new or removed `proxyUrl`, `initialize` with another
+/// API key or section, `flushQueue()`, `clearQueue()` or its own timer; a new or removed
+/// `proxyUrl` and another API key or section end a network pause too.
 /// `proxyUrl` from `setOptions` is read when an event is sent, not when it is queued, and stays
 /// across `initialize`.
 ///
