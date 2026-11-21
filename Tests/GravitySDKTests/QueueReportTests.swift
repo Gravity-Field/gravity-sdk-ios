@@ -377,7 +377,8 @@ final class QueueReportTests: XCTestCase {
              "warning", [:]),
             (.unreadable(lost: 2, futureVersion: 1), "[EventQueue] Event queue entries unreadable", "error",
              ["lost": "2", "futureVersion": "1"]),
-            (.unreadableResponse, "[EventQueue] Event response unreadable", "warning", [:]),
+            (.unreadableResponse(length: 6, error: "DecodingError.dataCorrupted"), "[EventQueue] Event response unreadable",
+             "warning", ["length": "6", "error": "DecodingError.dataCorrupted"]),
             (.bodyTooLarge, "[EventQueue] Event too large to persist", "warning", [:]),
             (.tls, "[Network.tls] TLS handshake failed", "warning", [:]),
         ]

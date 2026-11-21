@@ -104,7 +104,7 @@ internal actor OfflineEventQueue {
     private let jitter: @Sendable () -> Double
     private let retrySleep: @Sendable (UInt64) async throws -> Void
     private let log: @Sendable (String) -> Void
-    private let report: @Sendable (QueueReport) -> Void
+    private nonisolated let report: @Sendable (QueueReport) -> Void
     /// Storage failures already reported, as (operation, error type), until the next successful write.
     private var reportedStorageFailures: Set<String> = []
     /// What the unsaved state does to the disk, nil once it is saved: a removal only (DELETE) or
@@ -185,6 +185,12 @@ internal actor OfflineEventQueue {
     }
 
     nonisolated func generationToken() -> UInt64 { epoch.read() }
+
+    /// An unreadable 2xx answer to an online or a queued `/event`: one report per launch.
+    nonisolated func reportUnreadableResponse(length: Int, error: String) {
+        guard ReportOnceFlag.unreadableResponse.claim() else { return }
+        report(.unreadableResponse(length: length, error: error))
+    }
     nonisolated func configurationToken() -> UInt64 { configurationEpoch.read() }
 
     /// A new key, section or route, marked synchronously by `setOptions` and `initialize` (any

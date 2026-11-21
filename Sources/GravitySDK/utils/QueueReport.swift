@@ -34,8 +34,9 @@ internal enum QueueReport: Equatable, Sendable {
     case storageFailure(StorageOperation, type: String)
     /// Stored entries could not be read: `lost` damaged, `futureVersion` of a newer schema.
     case unreadable(lost: Int, futureVersion: Int)
-    /// A 2xx answer to an event could not be parsed.
-    case unreadableResponse
+    /// A 2xx answer to an event could not be read whole: `length` is its size in bytes and
+    /// `error` the decoding error type (`DecodingError.<case>`); never the body itself.
+    case unreadableResponse(length: Int, error: String)
     /// An event body over the persistence limit went out without the queue.
     case bodyTooLarge
     /// A TLS failure: the same warning type as any other request's TLS failure.
@@ -91,8 +92,9 @@ internal enum QueueReport: Equatable, Sendable {
                          operation == .write ? .error : .warning)
         case .unreadable(let lost, let futureVersion):
             return queue("Event queue entries unreadable", .error, ["lost": String(lost), "futureVersion": String(futureVersion)])
-        case .unreadableResponse:
-            return queue("Event response unreadable", .warning)
+        case .unreadableResponse(let length, let error):
+            return queue("Event response unreadable", .warning,
+                         ["length": String(length), "error": Self.boundedDescription(error)])
         case .bodyTooLarge:
             return queue("Event too large to persist", .warning)
         case .tls:
@@ -167,10 +169,12 @@ internal func failureDescription(response: EventDeliveryResponse?, error: Error?
 }
 
 /// A process-wide "report once" flag. `configuration` is shared by the configuration pause
-/// and the configuration refusal of an event sent without the queue; clearing the queue does
-/// not reset it.
+/// and the configuration refusal of an event sent without the queue; `unreadableResponse` by
+/// the online and the queued `/event` answers. Clearing the queue does not reset them.
 internal final class ReportOnceFlag: @unchecked Sendable {
     static let configuration = ReportOnceFlag()
+    /// One unreadable 2xx `/event` answer report per launch, online and queued together.
+    static let unreadableResponse = ReportOnceFlag()
     private let lock = NSLock()
     private var claimed = false
 

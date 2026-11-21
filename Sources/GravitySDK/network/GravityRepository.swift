@@ -190,8 +190,10 @@ internal class GravityRepository {
                 guard queue.generationToken() == generation else { throw CancellationError() }
                 return try await self.sendQueuedEvent(entry, apiKey: sdk.apiKey)
             }), delivery.allowsResponse else { return nil }
-            let response = try jsonDecoder.decode(CampaignIdsResponse.self, from: delivery.data)
-            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
+            // Delivered whatever the body: an empty or unreadable answer has no campaigns and no
+            // user, so no identity is taken from it and the session lease ends with `finish`.
+            guard let response = readEventAnswer(delivery.data, queue: queue),
+                  saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
             try Task.checkCancellation()
             return response
         } catch is CancellationError {
@@ -476,7 +478,33 @@ internal class GravityRepository {
         return delivery
     }
 
-    private struct DeferredEventResponse: Decodable { let user: User? }
+    /// The answer to a delivered `/event` (any 2xx, whatever its `Content-Type`), read whole as
+    /// in 1.3.1: one campaign that cannot be read makes the whole answer unreadable. Nil when
+    /// the body is empty or blank (a 204), without a report, or when it cannot be read (not
+    /// JSON, not an object, a field of the wrong type), with one `.unreadableResponse` warning
+    /// per launch that carries only the body's length and the decoding error type.
+    private func readEventAnswer(_ data: Data, queue: OfflineEventQueue) -> CampaignIdsResponse? {
+        guard data.contains(where: { !Self.jsonWhitespace.contains($0) }) else { return nil }
+        do { return try jsonDecoder.decode(CampaignIdsResponse.self, from: data) }
+        catch {
+            queue.reportUnreadableResponse(length: data.count, error: Self.decodingFailureName(error))
+            return nil
+        }
+    }
+
+    private static let jsonWhitespace: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0D]
+
+    /// `DecodingError.<case>` without its context (which can quote the body), or the error type.
+    static func decodingFailureName(_ error: Error) -> String {
+        guard let decoding = error as? DecodingError else { return failureDescription(response: nil, error: error) }
+        switch decoding {
+        case .typeMismatch: return "DecodingError.typeMismatch"
+        case .valueNotFound: return "DecodingError.valueNotFound"
+        case .keyNotFound: return "DecodingError.keyNotFound"
+        case .dataCorrupted: return "DecodingError.dataCorrupted"
+        @unknown default: return "DecodingError"
+        }
+    }
 
     func sendDeferredEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, queue: OfflineEventQueue) async throws -> EventDeliveryResponse {
         try Task.checkCancellation()
@@ -527,9 +555,11 @@ internal class GravityRepository {
         }
         try Task.checkCancellation()
         let delivery = try await sendQueuedEvent(resolved, apiKey: apiKey, notifyRecovery: false)
-        if delivery.isSuccess, let lease, sameOwner(), resolved.finalAnonymous != true,
-           let response = try? jsonDecoder.decode(DeferredEventResponse.self, from: delivery.body) {
-            _ = saveUserIfNeeded(request: lease, contentResponseUser: response.user)
+        // Any 2xx is a delivery. Only an answer read whole may set up the session it was opening;
+        // an empty or unreadable one sets nothing, and the lease ends with `finish` either way.
+        if delivery.isSuccess, let answer = readEventAnswer(delivery.body, queue: queue),
+           let lease, sameOwner(), resolved.finalAnonymous != true {
+            _ = saveUserIfNeeded(request: lease, contentResponseUser: answer.user)
         }
         // Queued campaigns never enter the presentation pipeline.
         return delivery
