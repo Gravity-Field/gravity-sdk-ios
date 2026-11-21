@@ -10,6 +10,14 @@ private final class EventQueueEpoch: @unchecked Sendable {
     func advance() { lock.lock(); defer { lock.unlock() }; value &+= 1 }
 }
 
+/// Wake-ups an observer has scheduled but the queue has not finished yet.
+private final class PendingWakes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+    func add(_ delta: Int) { lock.lock(); defer { lock.unlock() }; value += delta }
+}
+
 /// One serial disk owner and sender per API-key/section namespace. The online
 /// reservation is durable even while it waits for another request's session.
 internal actor OfflineEventQueue {
@@ -52,6 +60,7 @@ internal actor OfflineEventQueue {
     nonisolated let fileURL: URL
     nonisolated let identityLifetime: EventIdentityLifetime
     private nonisolated let epoch = EventQueueEpoch()
+    private nonisolated let pendingWakes = PendingWakes()
     private let send: Sender
     private let write: @Sendable (Data, URL) throws -> Void
     private let settings: @Sendable () -> OfflineQueueSettings
@@ -110,9 +119,10 @@ internal actor OfflineEventQueue {
         if observers.isEmpty {
             observers = [
                 NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
-                    object: nil, queue: nil) { [weak self] _ in Task { await self?.wake(networkRecovered: true) } },
+                    object: nil, queue: nil) { [weak self] _ in self?.scheduleRecoveryWake() },
+                // Posted only by online /visit, /choose and /event answers (see `makeRequest`).
                 NotificationCenter.default.addObserver(forName: .gravitySDKRequestSucceeded,
-                    object: nil, queue: nil) { [weak self] _ in Task { await self?.wake(networkRecovered: true) } }
+                    object: nil, queue: nil) { [weak self] _ in self?.scheduleRecoveryWake() }
             ]
             if let monitor = monitorFactory() {
                 monitor.pathUpdateHandler = { [weak self] path in
@@ -124,6 +134,20 @@ internal actor OfflineEventQueue {
         }
         await wake()
     }
+
+    /// Counted synchronously, so a test that posts and then waits for `isIdleForTests`
+    /// cannot miss a wake-up that has not reached the actor yet.
+    private nonisolated func scheduleRecoveryWake() {
+        let pending = pendingWakes
+        pending.add(1)
+        Task { [weak self] in
+            await self?.wake(networkRecovered: true)
+            pending.add(-1)
+        }
+    }
+
+    /// Tests: no scheduled wake-up, drain or send is still running (a pending timer is allowed).
+    func isIdleForTests() -> Bool { pendingWakes.count == 0 && drain == nil && flights.isEmpty }
 
     func stop() async {
         suspended = true

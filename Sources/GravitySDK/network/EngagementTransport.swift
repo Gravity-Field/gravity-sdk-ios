@@ -26,7 +26,8 @@ internal struct EngagementTransport {
         guard (200...299).contains(response.statusCode) else {
             throw NetworkError.httpError(statusCode: response.statusCode, method: "GET", url: value)
         }
-        NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil)
+        // A WRIMP or engagement 2xx does not wake the offline event queue: impressions
+        // delivered in the background would otherwise empty it without its pace.
     }
 
     static func isRetryable(_ error: Error) -> Bool {
@@ -39,5 +40,7 @@ internal struct EngagementTransport {
 }
 
 extension Notification.Name {
+    /// An online Gravity API request (`/visit`, `/choose`, `/event`) answered 2xx; wakes the
+    /// offline event queue. Not posted for sdk-sentry, WRIMP/engagement or queued deliveries.
     static let gravitySDKRequestSucceeded = Notification.Name("ai.gravityfield.GravitySDK.requestSucceeded")
 }

@@ -430,7 +430,8 @@ internal class GravityRepository {
 
     /// Sends one `/event` body to the address current at send time. Every HTTP
     /// status is returned; only transport failure, cancellation and an invalid
-    /// address throw. Only a 2xx announces recovery, and only when asked.
+    /// address throw. Only a 2xx announces recovery, and only when asked: an online
+    /// `/event` does, a queued delivery does not (the queue paces itself).
     func sendQueuedEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, notifyRecovery: Bool = true) async throws -> EventDeliveryResponse {
         try Task.checkCancellation()
         let endpoint = eventEndpoint
@@ -624,8 +625,11 @@ internal class GravityRepository {
         guard (200...299).contains(httpResponse.statusCode) else {
             throw NetworkError.httpError(statusCode: httpResponse.statusCode, method: method, url: url.absoluteString)
         }
-        
-        NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil)
+
+        // Only a Gravity API answer (/visit, /choose) wakes the event queue. A sdk-sentry 2xx
+        // (`authorized == false`) must not: a report about a failure would lift the network
+        // pause and resend at once, which fails and reports again.
+        if authorized { NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil) }
         return (data, httpResponse)
     }
 
