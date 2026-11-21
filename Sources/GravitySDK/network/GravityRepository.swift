@@ -133,7 +133,7 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "visit failed: \(error)")
+            GravityLogger.e(Self.TAG, "visit failed", error)
             return nil
         }
     }
@@ -198,7 +198,7 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "event failed: \(error)")
+            GravityLogger.e(Self.TAG, "event failed", error)
             return nil
         }
     }
@@ -245,7 +245,7 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "chooseByCampaignIdWithDetails failed: \(error)")
+            GravityLogger.e(Self.TAG, "chooseByCampaignIdWithDetails failed", error)
             return nil
         }
     }
@@ -292,7 +292,7 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "chooseBySelectorWithDetails failed: \(error)")
+            GravityLogger.e(Self.TAG, "chooseBySelectorWithDetails failed", error)
             return nil
         }
     }
@@ -338,24 +338,35 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "chooseByGroup failed: \(error)")
+            GravityLogger.e(Self.TAG, "chooseByGroup failed", error)
             return nil
         }
     }
 
+    /// Sends every URL; one URL's failure does not cancel the others. Throws the failure worth
+    /// reporting (`ReportPolicy.moreReportable`), so a server failure of one URL is not hidden
+    /// behind a network failure of another.
     func trackEngagementEvent(urls: [String], apiKey: String? = nil) async throws {
         let transport = EngagementTransport(session: urlSession)
         let headers = ["Content-Type": "application/json", "Authorization": "Bearer \(apiKey ?? GravitySDK.instance.apiKey)"]
-        try await withThrowingTaskGroup(of: Void.self) { group in
+        let failure: Error? = await withTaskGroup(of: Error?.self) { group in
             for value in urls {
                 group.addTask {
-                    try await transport.send(url: value, headers: headers,
-                                             logRequest: self.logHttpRequest,
-                                             logResponse: { self.logHttpResponse(response: $0, data: $1, method: "GET") })
+                    do {
+                        try await transport.send(url: value, headers: headers,
+                                                 logRequest: self.logHttpRequest,
+                                                 logResponse: { self.logHttpResponse(response: $0, data: $1, method: "GET") })
+                        return nil
+                    } catch { return error }
                 }
             }
-            try await group.waitForAll()
+            var failure: Error?
+            for await error in group {
+                if let error { failure = ReportPolicy.moreReportable(failure, error) }
+            }
+            return failure
         }
+        if let failure { throw failure }
     }
 
     /// Sends one diagnostic report to sdk-sentry, subject to `ErrorReportLimiter`: one report

@@ -57,11 +57,15 @@ internal class ContentEventService {
             return
         }
         Task {
-            if await sdk.visibleImpressionDelivery.deliver(urls: event.urls) {
+            let result = await sdk.visibleImpressionDelivery.deliverReportingFailure(urls: event.urls)
+            if result.delivered {
                 if action != .visibleImpression { return }
                 sdk.presentationGate.acknowledged(contentId: content.contentId)
+            } else if let failure = result.failure, !ReportPolicy.isCancellation(failure) {
+                // Classified by its cause: network retries alone send no report.
+                GravityLogger.e("ContentEvent", "Visible impression delivery failed after retries", failure)
             } else {
-                GravityLogger.e("ContentEvent", "Visible impression delivery failed after retries")
+                GravityLogger.e("ContentEvent", "Visible impression delivery cancelled", sendToBack: false)
             }
         }
     }
@@ -132,7 +136,10 @@ internal class ContentEventService {
         Task {
             do {
                 try await repository.trackEngagementEvent(urls: event.urls)
-            } catch { GravityLogger.e("ContentEvent", "Engagement delivery failed: \(error)") }
+            } catch {
+                guard !ReportPolicy.isCancellation(error) else { return }
+                GravityLogger.e("ContentEvent", "Engagement delivery failed", error)
+            }
         }
     }
 }

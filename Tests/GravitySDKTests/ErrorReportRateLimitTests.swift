@@ -179,7 +179,8 @@ extension SDKSingletonTests {
             defer { session.invalidateAndCancel() }
             let repository = CompletedReportRepository(urlSession: session)
             for id in ["first-request", "second-request"] {
-                let error = URLError(.notConnectedToInternet, userInfo: [
+                // A reported transport code: network codes send nothing (ReportPolicy).
+                let error = URLError(.badServerResponse, userInfo: [
                     NSLocalizedDescriptionKey: "LocalDataTask <\(id)>.<1> failed",
                     NSURLErrorFailingURLStringErrorKey: "https://u:SECRET@host/p?token=\(id)"
                 ])
@@ -192,7 +193,7 @@ extension SDKSingletonTests {
             let body = try #require(requests.first?.httpBody)
             let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
             let stack = try #require(json["stacktrace"] as? String)
-            #expect(stack.contains("-1009"))
+            #expect(stack.contains("-1011"))
             #expect(stack.contains("https://host/p"))
             for secret in ["SECRET", "LocalDataTask", "first-request", "second-request", "token="] {
                 #expect(!stack.contains(secret))

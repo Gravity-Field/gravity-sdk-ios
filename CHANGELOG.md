@@ -7,6 +7,7 @@
 - Preserve main’s live-event session behavior. Queued anonymous events can open or join their unchanged device session; events after reset, restore or a custom-user change stay anonymous and cannot replace the current user. Queued responses never show campaigns.
 - Send queued events to the proxy URL current at send time instead of the address stored when they were queued; `/event` requests no longer follow HTTP redirects, so a 3xx reaches the queue instead of being replayed as GET.
 - Send each SDK diagnostic report type to sdk-sentry at most once per launch instead of once per minute: the type ignores ids, numbers and the stack trace and keeps only the HTTP status class (`-> 5xx`, `HTTP 4xx`); a report refused by sdk-sentry with a 4xx other than 408/429 is not resent, and the limit of ten reports per minute still applies.
+- Stop sending network failures (no connection, timeout, dropped connection, DNS, refused connection, generic SSL error) and HTTP 499 to sdk-sentry, and treat 404 on `/choose` as a campaign miss without a report; a certificate failure sends one `[Network.tls] TLS handshake failed` warning per launch. Bad or unsupported URLs, ATS refusals and unreadable responses are still reported. One failure gives one report: visible-impression and engagement failures are classified by their cause, and a server failure is not hidden behind later network retries.
 
 ## 1.3.1
 

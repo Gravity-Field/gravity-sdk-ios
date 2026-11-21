@@ -439,7 +439,7 @@ public class GravitySDK {
                 )
             } catch {
                 if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
-                GravityLogger.e(Self.TAG, "trackView error:  \(error)")
+                GravityLogger.e(Self.TAG, "trackView error", error)
             }
         }
     }
@@ -492,7 +492,7 @@ public class GravitySDK {
                 )
             } catch {
                 if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
-                GravityLogger.e(Self.TAG, "triggerEvent error:  \(error)")
+                GravityLogger.e(Self.TAG, "triggerEvent error", error)
             }
         }
     }

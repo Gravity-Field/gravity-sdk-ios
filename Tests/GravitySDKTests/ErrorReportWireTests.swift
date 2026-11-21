@@ -116,7 +116,7 @@ extension SDKSingletonTests {
             #expect(json["sdkType"] as? String == "ios_native")
             if index < 4 {
                 #expect(json["ses"] as? String == "anonymous-session")
-                #expect(json["message"] as? String == "[Privacy] test error \(names[index])")
+                #expect(json["message"] as? String == "[Privacy] test error \(names[index]): test stack")
                 #expect(json["stacktrace"] as? String == "test stack")
             } else {
                 #expect(json["ses"] as? String == "anonymous-session")

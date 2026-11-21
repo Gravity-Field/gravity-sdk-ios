@@ -8,7 +8,13 @@ import Network
 internal actor VisibleImpressionDelivery {
     private struct Flight {
         let id: UUID
-        let task: Task<Bool, Never>
+        let task: Task<Outcome, Never>
+    }
+
+    /// `failure` is the failure worth reporting (`ReportPolicy.moreReportable`), nil on success.
+    private struct Outcome {
+        let success: Bool
+        let failure: Error?
     }
 
     nonisolated let store: VisibleImpressionStore?
@@ -163,46 +169,62 @@ internal actor VisibleImpressionDelivery {
     }
 
     func deliver(urls: [String]) async -> Bool {
-        guard !urls.isEmpty else { return false }
+        await deliverReportingFailure(urls: urls).delivered
+    }
+
+    /// Delivers every URL; `failure` is, of all attempts of a failed delivery, the first one
+    /// worth a report, so "503, then network errors" names the 503. Nil if nothing failed
+    /// before a cancellation.
+    func deliverReportingFailure(urls: [String]) async -> (delivered: Bool, failure: Error?) {
+        guard !urls.isEmpty else { return (false, nil) }
         var success = true
+        var failure: Error?
         for url in Set(urls) {
-            let result = await deliver(url: url)
-            success = success && result
+            let result = await deliverOutcome(url: url)
+            success = success && result.success
+            if let error = result.failure { failure = ReportPolicy.moreReportable(failure, error) }
         }
-        return success
+        return (success, success ? nil : failure)
     }
 
     private func deliver(url: String, cacheKey: String? = nil) async -> Bool {
+        await deliverOutcome(url: url, cacheKey: cacheKey).success
+    }
+
+    private func deliverOutcome(url: String, cacheKey: String? = nil) async -> Outcome {
         let key = cacheKey ?? url
-        if cacheKey != nil, durableDelivered.contains(key) { return true }
+        if cacheKey != nil, durableDelivered.contains(key) { return Outcome(success: true, failure: nil) }
         let time = ProcessInfo.processInfo.systemUptime
         delivered = delivered.filter { time - $0.value < 900 }
-        if delivered[key] != nil { return true }
+        if delivered[key] != nil { return Outcome(success: true, failure: nil) }
         if let flight = flights[key] { return await flight.task.value }
 
         let id = UUID()
-        let task = Task { [send, retryable, sleep] in
+        let task = Task { [send, retryable, sleep] () -> Outcome in
+            var failure: Error?
             for attempt in 0..<3 {
                 do {
                     try Task.checkCancellation()
                     try await send(url)
-                    return true
+                    return Outcome(success: true, failure: nil)
                 } catch is CancellationError {
-                    return false
+                    return Outcome(success: false, failure: failure)
                 } catch {
+                    failure = ReportPolicy.moreReportable(failure, error)
                     guard retryable(error) else {
                         if cacheKey != nil { self.permanentFailures.insert(key) }
-                        return false
+                        return Outcome(success: false, failure: failure)
                     }
-                    guard attempt < 2 else { return false }
+                    guard attempt < 2 else { return Outcome(success: false, failure: failure) }
                     do { try await sleep(attempt == 0 ? 250_000_000 : 1_000_000_000) }
-                    catch { return false }
+                    catch { return Outcome(success: false, failure: failure) }
                 }
             }
-            return false
+            return Outcome(success: false, failure: failure)
         }
         flights[key] = Flight(id: id, task: task)
-        let success = await task.value
+        let outcome = await task.value
+        let success = outcome.success
         if flights[key]?.id == id { flights.removeValue(forKey: key) }
         if success {
             if cacheKey != nil { durableDelivered.insert(key) }
@@ -211,6 +233,6 @@ internal actor VisibleImpressionDelivery {
                 delivered.removeValue(forKey: oldest)
             }
         }
-        return success
+        return outcome
     }
 }

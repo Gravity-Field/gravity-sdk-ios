@@ -33,7 +33,7 @@ extension SDKSingletonTests {
             GravityLogger.configure(.error)
             let messages = TestRequestRecorder<String>()
             sdk.logListener = { level, text in
-                if level == .error && text.hasPrefix("[Repository] visit failed:") { messages.append(text) }
+                if level == .error && text.hasPrefix("[Repository] visit failed - Error:") { messages.append(text) }
             }
             let config = URLSessionConfiguration.ephemeral
             config.protocolClasses = [DynamicFailureProtocol.self]

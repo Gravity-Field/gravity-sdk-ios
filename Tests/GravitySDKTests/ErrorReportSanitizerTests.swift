@@ -192,13 +192,14 @@ struct ErrorReportSanitizerTests {
         defer { session.invalidateAndCancel() }
         let repository = GravityRepository(urlSession: session)
         let trackingUrl = "https://ev.example.com/v2/engagement?type=WCLICK&uid=leaked-uid&token=leaked-token#leaked-frag"
-        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet, userInfo: [
+        // A network code would send no report at all (ReportPolicy); use a reported one.
+        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorBadServerResponse, userInfo: [
             NSLocalizedDescriptionKey: "The connection failed for \(trackingUrl)",
             NSURLErrorFailingURLStringErrorKey: trackingUrl,
         ])
 
         // The way ContentEventService reports a failed engagement delivery.
-        GravityLogger.e("ContentEvent", "Engagement delivery failed: \(error)", error, repository: repository)
+        GravityLogger.e("ContentEvent", "Engagement delivery failed", error, repository: repository)
 
         let request = try #require(await SanitizedReportProtocol.waitForFirst())
         #expect(request.url?.absoluteString == "https://sdk-sentry.gravityfield.ai/error")
@@ -209,9 +210,8 @@ struct ErrorReportSanitizerTests {
         }
         let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
         let message = try #require(json["message"] as? String)
-        #expect(message.hasPrefix("[ContentEvent] Engagement delivery failed: "))
-        #expect(message.contains("https://ev.example.com/v2/engagement"))
-        #expect(json["stacktrace"] as? String == "HTTP https://ev.example.com/v2/engagement -> URLError(-1009)")
+        #expect(message == "[ContentEvent] Engagement delivery failed: HTTP https://ev.example.com/v2/engagement -> URLError(-1011)")
+        #expect(json["stacktrace"] as? String == "HTTP https://ev.example.com/v2/engagement -> URLError(-1011)")
     }
 }
 

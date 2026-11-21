@@ -33,6 +33,11 @@ internal class GravityLogger {
         GravitySDK.instance.logListener?(.info, logMessage)
     }
 
+    /// Logs locally and, with `sendToBack`, reports to sdk-sentry (one report per type per
+    /// launch). `error` is the failure being reported: `ReportPolicy` drops the report for a
+    /// network failure, HTTP 499 or 404 on `/choose`, and turns a certificate failure into one
+    /// TLS warning per launch. Otherwise the report reads `[prefix] message: <diagnostic>`, so
+    /// `message` says what failed without the error text.
     internal static func e(
         _ prefix: String,
         _ message: String,
@@ -83,9 +88,28 @@ internal class GravityLogger {
         guard sendToBack else { return }
         // Resolve the target at the call, not when the background send starts.
         let target = repository ?? GravityRepository.instance
-        let stacktrace = error.map { NetworkError.diagnosticText($0) } ?? ""
-        Task {
-            await target.sendErrorMessage(message: "[\(prefix)] \(message)", stacktrace: stacktrace, level: level)
+        switch ReportPolicy.verdict(for: error) {
+        case .skip:
+            return
+        case .tlsOnce:
+            // One constant type, so the per-launch limit lets one warning through.
+            Task {
+                await target.sendErrorMessage(message: "[\(ReportPolicy.tlsPrefix)] \(ReportPolicy.tlsMessage)",
+                                              stacktrace: "", level: .warning)
+            }
+        case .send:
+            let reportMessage: String
+            let stacktrace: String
+            if let error {
+                stacktrace = NetworkError.diagnosticText(error)
+                reportMessage = "[\(prefix)] \(message): \(stacktrace)"
+            } else {
+                stacktrace = ""
+                reportMessage = "[\(prefix)] \(message)"
+            }
+            Task {
+                await target.sendErrorMessage(message: reportMessage, stacktrace: stacktrace, level: level)
+            }
         }
     }
 }
