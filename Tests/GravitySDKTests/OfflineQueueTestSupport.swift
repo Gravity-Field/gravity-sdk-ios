@@ -1,4 +1,5 @@
 import Foundation
+import XCTest
 @testable import GravitySDK
 
 /// Wall and monotonic test clocks that always advance together.
@@ -73,4 +74,14 @@ final class QueueReportSink: @unchecked Sendable {
         { [self] report in lock.lock(); stored.append(report); lock.unlock() }
     }
     var reports: [QueueReport] { lock.lock(); defer { lock.unlock() }; return stored }
+}
+
+/// Polls `condition` (a timer task or a scheduled wake-up runs on its own) for up to 5 s.
+func eventually(_ message: String = "condition never held", file: StaticString = #filePath, line: UInt = #line,
+                _ condition: () async -> Bool) async {
+    let deadline = Date().addingTimeInterval(5)
+    while !(await condition()) {
+        guard Date() < deadline else { XCTFail(message, file: file, line: line); return }
+        await Task.yield()
+    }
 }

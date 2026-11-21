@@ -490,32 +490,40 @@ internal class GravityRepository {
             sessionManager.isCurrent(session.generation) && queue.generationToken() == generation
                 && queue.identityLifetime.matches(entry.identityLifetime, process: lifetime.processToken)
         }
-        var proposed = entry.body
         var lease: SessionManager.Request?
         defer { if let lease { sessionManager.finish(lease) } }
-        if !(user["custom"] is String || user["uid"] is String), entry.finalAnonymous != true,
-           await queue.allowsBinding(entry) {
-            let request = try await sessionManager.beginRequest(customUser: nil,
-                generation: session.generation, raisedIdentity: session)
-            lease = request
-            if sameOwner() {
-                body["user"] = try JSONSerialization.jsonObject(with: jsonEncoder.encode(request.user))
-                proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+        let resolved: OfflineEventQueue.Entry
+        do {
+            var proposed = entry.body
+            if !(user["custom"] is String || user["uid"] is String), entry.finalAnonymous != true,
+               await queue.allowsBinding(entry) {
+                let request = try await sessionManager.beginRequest(customUser: nil,
+                    generation: session.generation, raisedIdentity: session)
+                lease = request
+                if sameOwner() {
+                    body["user"] = try JSONSerialization.jsonObject(with: jsonEncoder.encode(request.user))
+                    proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+                }
+            } else if user["ses"] as? String == nil,
+                      let uid = user["uid"] as? String, uid == session.user.uid {
+                _ = await sessionManager.getUserId()
+                try Task.checkCancellation()
+                let current = sessionManager.snapshot(customUser: nil).user
+                if uid == current.uid, let currentSession = current.ses {
+                    var sameUser = user
+                    sameUser["ses"] = currentSession
+                    body["user"] = sameUser
+                    proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+                }
             }
-        } else if user["ses"] as? String == nil,
-                  let uid = user["uid"] as? String, uid == session.user.uid {
-            _ = await sessionManager.getUserId()
-            try Task.checkCancellation()
-            let current = sessionManager.snapshot(customUser: nil).user
-            if uid == current.uid, let currentSession = current.ses {
-                var sameUser = user
-                sameUser["ses"] = currentSession
-                body["user"] = sameUser
-                proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
+            guard let value = try await queue.resolveBody(id: entry.id, body: proposed, generation: generation) else {
+                throw CancellationError()
             }
-        }
-        guard let resolved = try await queue.resolveBody(id: entry.id, body: proposed, generation: generation) else {
-            throw CancellationError()
+            resolved = value
+        } catch {
+            // Row 17: nothing went on the wire (session or body binding failed): not an attempt.
+            if ReportPolicy.isCancellation(error) { throw error }
+            throw EventNotSent(cause: error)
         }
         try Task.checkCancellation()
         let delivery = try await sendQueuedEvent(resolved, apiKey: apiKey, notifyRecovery: false)

@@ -154,7 +154,8 @@ final class QueueReportTests: XCTestCase {
         let clocks = TestClocks()
         let exhausted = (0..<3).map { index -> OfflineEventQueue.Entry in
             var entry = OfflineEventQueue.Entry(id: UUID(), createdAt: clocks.wall, body: eventBody("b\(index)"))
-            entry.serverAttempts = 4
+            entry.attempts = 9
+            entry.firstServerFailureAt = clocks.wall.addingTimeInterval(-25 * 3600)
             return entry
         }
         try writeEntries(exhausted)
@@ -166,13 +167,14 @@ final class QueueReportTests: XCTestCase {
         await queue.stop()
     }
 
+    /// No "queued" report: an online server failure is only the incident's one warning.
     func testOnlineFailureHasNoQueuedReport() async throws {
         let sink = QueueReportSink()
         let queue = OfflineEventQueue(fileURL: file, report: sink.add, monitorFactory: { nil },
                                       send: { _ in .status(503) })
         let response = await queue.submit(body: eventBody(), generation: queue.generationToken())
         XCTAssertNil(response)
-        XCTAssertEqual(sink.reports, [])
+        XCTAssertEqual(sink.reports, [.serverIncident(status: 503, retryAfter: nil)])
         XCTAssertFalse(sink.reports.contains { $0.diagnostic.message.contains("queued") })
         await queue.stop()
     }

@@ -542,3 +542,110 @@ extension OfflineEventWireTests {
         XCTAssertEqual(pending, 0)
     }
 }
+
+private final class DeferredWriteFault: @unchecked Sendable {
+    private let lock = NSLock()
+    private var refused = false
+    var fails: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return refused }
+        set { lock.lock(); defer { lock.unlock() }; refused = newValue }
+    }
+    func write(_ data: Data, to url: URL) throws {
+        if fails { throw CocoaError(.fileWriteOutOfSpace) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+}
+
+/// Retry rule A through the real deferred path (`GravityRepository.sendDeferredEvent`).
+extension OfflineEventWireTests {
+    private func deferredQueue(_ fixture: TemporarySDKFixture, clocks: TestClocks, sink: QueueReportSink,
+                               fault: DeferredWriteFault) -> OfflineEventQueue {
+        let reference = ReplayQueueReference()
+        let queue = OfflineEventQueue(fileURL: fixture.root.appendingPathComponent("deferred/events.json"),
+            now: { clocks.wall }, jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            report: sink.add, identityLifetime: EventIdentityLifetime(storage: Prefs.shared), clock: { clocks.mono },
+            monitorFactory: { nil }, write: { try fault.write($0, to: $1) }, send: { entry in
+                guard let queue = reference.value else { throw CancellationError() }
+                return try await GravityRepository.instance.sendDeferredEvent(entry, apiKey: fixture.apiKey, queue: queue)
+            })
+        reference.value = queue
+        return queue
+    }
+
+    private func queueAnonymousEvent(_ queue: OfflineEventQueue) async throws -> OfflineEventQueue.Entry {
+        let body = Data(#"{"sec":"test","device":{},"data":[{"name":"anonymous"}],"user":{},"ctx":{},"options":{}}"#.utf8)
+        let reservation = await queue.reserve(body: body, generation: queue.generationToken())
+        let held = try XCTUnwrap(reservation)
+        await queue.release(held)
+        return held.entry
+    }
+
+    private func storedAttempts(_ fixture: TemporarySDKFixture) throws -> [Int] {
+        let file = fixture.root.appendingPathComponent("deferred/events.json")
+        return try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file)).map(\.attempts)
+    }
+
+    /// (a) No session yet and the network is down (the `/visit` and the anonymous `/event` that
+    /// would open the session both lose their connection): no attempt, a network pause, no report.
+    func testDeferredAnonymousEventWithoutNetworkIsNotCounted() async throws {
+        let saved = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(saved, forKey: "gravity_user_id") }
+        let fixture = TemporarySDKFixture()
+        let sdk = fixture.initialize()
+        await sdk.offlineEventQueue.stop()
+        try await sdk.resetUser()
+        let server = try RecordingServer()
+        try await server.start()
+        defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        server.setResponseHandler { _ in .init(json: [:], disconnect: true) }
+        _ = await GravityRepository.instance.visit(pageContext: page, options: Options(), customerUser: nil)
+        XCTAssertNil(GravityRepository.instance.sessionManager.snapshot(customUser: nil).user.ses)
+        let clocks = TestClocks(), sink = QueueReportSink(), fault = DeferredWriteFault()
+        let queue = deferredQueue(fixture, clocks: clocks, sink: sink, fault: fault)
+        _ = try await queueAnonymousEvent(queue)
+        await queue.flush()
+        XCTAssertEqual(server.recorded.filter { $0.path == "/event" }.count, 1, "control: the event went on the wire")
+        XCTAssertEqual(try storedAttempts(fixture), [0])
+        let kind = await queue.pauseKindForTests()
+        XCTAssertEqual(kind, .network)
+        XCTAssertEqual(sink.reports, [])
+        await queue.stop()
+    }
+
+    /// (b) Binding the device user needs a disk write before the send; the write is refused:
+    /// nothing goes on the wire, no attempt is counted, one storage report, a network pause.
+    func testDeferredBindingWriteFailureIsNotAnAttempt() async throws {
+        let saved = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(saved, forKey: "gravity_user_id") }
+        let fixture = TemporarySDKFixture()
+        let sdk = fixture.initialize()
+        await sdk.offlineEventQueue.stop()
+        try await sdk.resetUser()
+        let server = try RecordingServer()
+        try await server.start()
+        defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        server.setResponseHandler { _ in .init(json: ["campaigns": [], "user": ["uid": "device-uid", "ses": "device-session"]]) }
+        _ = await GravityRepository.instance.visit(pageContext: page, options: Options(), customerUser: nil)
+        XCTAssertEqual(GravityRepository.instance.sessionManager.snapshot(customUser: nil).user.uid, "device-uid")
+        server.reset()
+        let clocks = TestClocks(), sink = QueueReportSink(), fault = DeferredWriteFault()
+        let queue = deferredQueue(fixture, clocks: clocks, sink: sink, fault: fault)
+        _ = try await queueAnonymousEvent(queue)
+        fault.fails = true
+        await queue.flush()
+        await queue.flush()
+        XCTAssertFalse(server.recorded.contains { $0.path == "/event" }, "nothing went on the wire")
+        XCTAssertEqual(try storedAttempts(fixture), [0])
+        let kind = await queue.pauseKindForTests()
+        XCTAssertEqual(kind, .network)
+        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        fault.fails = false
+        await queue.flush()
+        let event = try XCTUnwrap(server.recorded.last { $0.path == "/event" }?.body)
+        XCTAssertEqual((event["user"] as? [String: Any])?["uid"] as? String, "device-uid", "control: the binding is what was refused")
+        await queue.stop()
+    }
+}

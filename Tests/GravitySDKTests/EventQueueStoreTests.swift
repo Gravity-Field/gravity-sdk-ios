@@ -317,7 +317,8 @@ final class EventQueueStoreTests: XCTestCase {
                 if entry.id == a.id { fault.fails = true; return .ok() }
                 held.fulfill()
                 await gate.wait()
-                throw URLError(.notConnectedToInternet)
+                // A server failure saves the queue (its attempt count); a network one writes nothing.
+                return .status(503)
             })
         let online = Task { await queue.submit(body: eventBody("b"), generation: queue.generationToken()) }
         await fulfillment(of: [held], timeout: 2)

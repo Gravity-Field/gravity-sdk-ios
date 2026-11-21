@@ -65,7 +65,9 @@ final class OfflineEventQueueTests: XCTestCase {
         await queue.stop()
     }
 
-    func testRetryableStatusesRetainAndPermanentStatusesDoNotBlock() async throws {
+    /// 401 and 404 are configuration failures: they keep the entry (until they get their own
+    /// pause they follow the server rule); only a rejection (other 4xx) drops it.
+    func testRetryableStatusesRetainAndRejectedStatusDoesNotBlock() async throws {
         for status in [408, 429, 500, 503, 400, 401, 404] {
             let root = root()
             defer { try? FileManager.default.removeItem(at: root) }
@@ -74,7 +76,7 @@ final class OfflineEventQueueTests: XCTestCase {
             let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { try await sender.send($0) })
             _ = await queue.submit(body: body, generation: queue.generationToken())
             let pending = await queue.pendingCount()
-            XCTAssertEqual(pending, [408, 429, 500, 503].contains(status) ? 1 : 0, "status \(status)")
+            XCTAssertEqual(pending, status == 400 ? 0 : 1, "status \(status)")
             await sender.setFallback(.success(.ok()))
             await queue.flush()
             let remaining = await queue.pendingCount()
@@ -177,28 +179,32 @@ extension OfflineEventQueueTests {
         await queue.stop()
     }
 
-    func testServerBackoffSurvivesStartupAndTimerIsBounded() async throws {
+    func testTimerSleepsForThePauseOnTheMonotonicClockAndIsBounded() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
+        let clocks = TestClocks()
+        let sleeps = TestRequestRecorder<UInt64>()
         let sender = ScriptedSender(fallback: .success(.status(503)))
-        let clock = QueueClock()
-        let armed = expectation(description: "backoff timer armed")
-        armed.assertForOverFulfill = false
-        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), now: { clock.now }, jitter: { 0.5 },
-            retrySleep: { nanos in
-                XCTAssertEqual(nanos, 5_000_000_000)
-                armed.fulfill()
+        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), now: { clocks.wall },
+            jitter: { 0.5 }, retrySleep: { nanos in
+                sleeps.append(nanos)
                 try await Task.sleep(nanoseconds: UInt64.max)
-            }, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, generation: queue.generationToken())
+            }, clock: { clocks.mono }, monitorFactory: { nil }, send: { try await sender.send($0) })
         await queue.start()
-        await fulfillment(of: [armed], timeout: 2)
-        let before = await sender.count
-        XCTAssertEqual(before, 1)
+        _ = await queue.submit(body: body, generation: queue.generationToken())
+        await eventually { sleeps.values.last == 5_000_000_000 }
+        clocks.wall = clocks.wall.addingTimeInterval(86_400)
+        await queue.start()
+        XCTAssertEqual(sleeps.values.count, 1, "a wall clock jump does not move the timer")
+        // Six more server failures reach the 30 min step; the timer still wakes after at most 18 min.
+        for _ in 0..<6 { await queue.flush() }
+        let remaining = await queue.pauseRemainingForTests()
+        XCTAssertEqual(remaining, 1800, accuracy: 0.001)
+        await eventually { sleeps.values.last == 1_080_000_000_000 }
         await sender.setFallback(.success(.ok()))
         await queue.flush()
         let after = await sender.count
-        XCTAssertEqual(after, 2)
+        XCTAssertEqual(after, 8)
         await queue.stop()
     }
 }
@@ -366,71 +372,24 @@ extension OfflineEventQueueTests {
 }
 
 extension OfflineEventQueueTests {
-    func testServerLimitExcludesOnlineAttemptAndSurvivesRestart() async throws {
-        for status in [408, 429, 500, 503] {
-            let root = root()
-            defer { try? FileManager.default.removeItem(at: root) }
-            let file = root.appendingPathComponent("events.json")
-            let sender = ScriptedSender(fallback: .success(.status(503)))
-            await sender.setFallback(.success(.status(status)))
-            let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-            _ = await queue.submit(body: body, generation: queue.generationToken())
-            for _ in 0..<3 { await queue.flush() }
-            let beforeRestart = await queue.pendingCount()
-            XCTAssertEqual(beforeRestart, 1, "online failure is excluded: \(status)")
-            await queue.stop()
-            let fresh = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-            await fresh.flush()
-            let afterFourth = await fresh.pendingCount()
-            XCTAssertEqual(afterFourth, 1, "four counted failures retain the entry")
-            await fresh.flush()
-            let afterFifth = await fresh.pendingCount()
-            XCTAssertEqual(afterFifth, 0, "fifth queued server failure drops: \(status)")
-            await fresh.flush()
-            let sends = await sender.count
-            XCTAssertEqual(sends, 6, "one online attempt plus five queued attempts")
-            await fresh.stop()
-        }
-    }
-
-    func testNetworkFailuresDoNotConsumeOrResetServerBudgetAndDropUnblocksNextEvent() async throws {
+    func testOnlineAttemptCountsAndAttemptsSurviveRestart() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("events.json")
-        let sender = MixedFailureSender()
-        let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
+        let clocks = TestClocks()
+        let sender = ScriptedSender(fallback: .success(.status(500)))
+        let queue = OfflineEventQueue(fileURL: file, now: { clocks.wall }, clock: { clocks.mono },
+            monitorFactory: { nil }, send: { try await sender.send($0) })
         _ = await queue.submit(body: body, generation: queue.generationToken())
-        // Four counted server failures, then six network failures; neither
-        // exhausting nor resetting the server budget is permitted.
-        for _ in 0..<10 { await queue.flush() }
-        let pending = await queue.pendingCount()
-        XCTAssertEqual(pending, 1)
-        let held = await queue.reserve(body: Data(#"{"user":{"custom":"B"},"data":[]}"#.utf8), generation: queue.generationToken())
-        let next = try XCTUnwrap(held)
-        await queue.release(next)
         await queue.flush()
-        let remaining = await queue.pendingCount()
-        XCTAssertEqual(remaining, 0, "fifth server failure drops A and the same drain sends B")
-        let aSends = await sender.aSends
-        let bSends = await sender.bSends
-        XCTAssertEqual(aSends, 12)
-        XCTAssertEqual(bSends, 1)
         await queue.stop()
-    }
-}
-
-private actor MixedFailureSender {
-    private(set) var aSends = 0
-    private(set) var bSends = 0
-    func send(_ entry: OfflineEventQueue.Entry) throws -> EventDeliveryResponse {
-        let body = try JSONSerialization.jsonObject(with: entry.body) as? [String: Any]
-        if (body?["user"] as? [String: String])?["custom"] == "B" {
-            bSends += 1
-            return .status(200)
-        }
-        aSends += 1
-        if (6...11).contains(aSends) { throw URLError(.notConnectedToInternet) }
-        return .status(503)
+        let fresh = OfflineEventQueue(fileURL: file, now: { clocks.wall }, clock: { clocks.mono },
+            monitorFactory: { nil }, send: { try await sender.send($0) })
+        await fresh.flush()
+        let stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
+        XCTAssertEqual(stored.map(\.attempts), [3], "the online attempt is the first one, and counts survive a restart")
+        XCTAssertEqual(stored.first?.firstServerFailureAt, clocks.wall)
+        await fresh.stop()
     }
 }
 
@@ -445,31 +404,6 @@ extension OfflineEventQueueTests {
         XCTAssertNotNil(result)
         let count = await queue.pendingCount()
         XCTAssertEqual(count, 0)
-        await queue.stop()
-    }
-
-    func testNewShortRetryReplacesOlderLongTimer() async throws {
-        let root = root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let file = root.appendingPathComponent("events.json")
-        let clock = QueueClock()
-        var old = OfflineEventQueue.Entry(id: UUID(), createdAt: clock.now, body: body)
-        old.retryAt = clock.now.addingTimeInterval(900)
-        try JSONEncoder().encode([old]).write(to: file)
-        let long = expectation(description: "long timer")
-        let short = expectation(description: "new short timer")
-        long.assertForOverFulfill = false
-        short.assertForOverFulfill = false
-        let queue = OfflineEventQueue(fileURL: file, now: { clock.now }, jitter: { 0.5 }, retrySleep: { nanos in
-            if nanos == 900_000_000_000 { long.fulfill() }
-            if nanos == 5_000_000_000 { short.fulfill() }
-            try await Task.sleep(nanoseconds: UInt64.max)
-        }, send: { _ in .status(503) })
-        await queue.start()
-        await fulfillment(of: [long], timeout: 2)
-        _ = await queue.submit(body: body, generation: queue.generationToken())
-        await fulfillment(of: [short], timeout: 2)
         await queue.stop()
     }
 
@@ -525,11 +459,10 @@ extension OfflineEventQueueTests {
         _ = await queue.submit(body: body, generation: queue.generationToken())
         clock.advance(11)
         _ = await queue.pendingCount()
-        XCTAssertEqual(reports.reports, [.unreadable(lost: 1, futureVersion: 0), .dropped(.overflow, count: 1),
-                                         .dropped(.expired, count: 1)])
-        _ = await queue.submit(body: body, generation: queue.generationToken())
-        for _ in 0..<5 { await queue.flush() }
-        XCTAssertEqual(reports.reports.last, .dropped(.retryBudget, count: 1, errors: ["HTTP 503"]))
+        // The online 503 opens one server incident; the retry budget has its own tests
+        // (EventRetryRuleTests, QueueReportTests).
+        XCTAssertEqual(reports.reports, [.unreadable(lost: 1, futureVersion: 0), .serverIncident(status: 503, retryAfter: nil),
+                                         .dropped(.overflow, count: 1), .dropped(.expired, count: 1)])
         await sender.setFallback(.success(.status(400)))
         _ = await queue.submit(body: body, generation: queue.generationToken())
         XCTAssertEqual(reports.reports.last, .dropped(.rejected, count: 1, status: 400, errors: ["HTTP 400"]))
@@ -575,81 +508,6 @@ private final class BlockingQueueDefaults: UserDefaults {
     override func synchronize() -> Bool { beforeSync?(); return super.synchronize() }
 }
 
-
-extension OfflineEventQueueTests {
-    func testFiftyEntryServerPauseIsQueueWideAcrossRepeatedStartsAndSuccessNotifications() async throws {
-        let root = root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let clock = QueueClock()
-        let sender = ScriptedSender(fallback: .success(.status(503)))
-        let file = root.appendingPathComponent("events.json")
-        let queue = OfflineEventQueue(fileURL: file, now: { clock.now }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, send: { try await sender.send($0) })
-        for _ in 0..<50 {
-            let held = await queue.reserve(body: body, generation: queue.generationToken())
-            await queue.release(try XCTUnwrap(held))
-        }
-        await queue.start()
-        await queue.start()
-        await queue.start()
-        let duringPause = await sender.count
-        XCTAssertEqual(duringPause, 1, "S05: the second ready entry must share the first entry's server pause")
-        NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil)
-        await queue.start()
-        let afterForeignSuccess = await sender.count
-        XCTAssertEqual(afterForeignSuccess, 1, "an unrelated success cannot pierce a server pause")
-        var stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
-        XCTAssertEqual(stored[0].retryAt, clock.now.addingTimeInterval(5))
-        clock.advance(5)
-        await queue.start()
-        let afterWake = await sender.count
-        XCTAssertEqual(afterWake, 2)
-        stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
-        XCTAssertEqual(stored[0].retryAt, clock.now.addingTimeInterval(15))
-        await sender.setFallback(.success(.ok()))
-        clock.advance(15)
-        await queue.start()
-        let allDelivered = await sender.count
-        XCTAssertEqual(allDelivered, 52, "two failed head requests then all 50 entries, FIFO")
-        await sender.setFallback(.success(.status(503)))
-        let fresh = await queue.reserve(body: body, generation: queue.generationToken())
-        await queue.release(try XCTUnwrap(fresh))
-        await queue.start()
-        stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
-        XCTAssertEqual(stored[0].retryAt, clock.now.addingTimeInterval(5), "success resets the global backoff")
-        await queue.stop()
-    }
-}
-
-
-extension OfflineEventQueueTests {
-    func testServerQueuePauseSurvivesQueueReconstruction() async throws {
-        let root = root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let clock = QueueClock()
-        let sender = ScriptedSender(fallback: .success(.status(503)))
-        let file = root.appendingPathComponent("events.json")
-        let first = OfflineEventQueue(fileURL: file, now: { clock.now }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, send: { try await sender.send($0) })
-        for _ in 0..<50 {
-            let held = await first.reserve(body: body, generation: first.generationToken())
-            await first.release(try XCTUnwrap(held))
-        }
-        await first.start()
-        await first.stop()
-        let restored = OfflineEventQueue(fileURL: file, now: { clock.now }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, send: { try await sender.send($0) })
-        await restored.start()
-        let paused = await sender.count
-        XCTAssertEqual(paused, 1, "restart must not advance to the ready second entry during the saved pause")
-        await sender.setFallback(.success(.ok()))
-        clock.advance(5)
-        await restored.start()
-        let delivered = await sender.count
-        XCTAssertEqual(delivered, 51)
-        await restored.stop()
-    }
-}
 
 extension OfflineEventQueueTests {
     func testReadFailurePreservesIntactQueueAndRetriesAfterAccessReturns() async throws {

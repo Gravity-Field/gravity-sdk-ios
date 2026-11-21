@@ -167,3 +167,7 @@ internal enum EventDeliveryClassifier {
         return formatter
     }
 }
+
+/// A failure before the request went on the wire (the deferred event's body or session could
+/// not be prepared): not an attempt; the queue waits like for the network (row 17).
+internal struct EventNotSent: Error { let cause: Error }

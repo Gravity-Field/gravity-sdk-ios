@@ -27,22 +27,25 @@ internal actor OfflineEventQueue {
     /// time before this is no time to stamp, clamp or compare creation times with (N7, N8).
     static let minPlausibleWallClock = Date(timeIntervalSince1970: 1_767_225_600)
 
+    /// An entry is dropped by the retry budget only once it has this many counted attempts...
+    static let maxServerAttempts = 10
+    /// ...and its first counted failure is at least this old (seconds).
+    static let serverBudget: TimeInterval = 86_400
+
     /// A queued `/event` body. The address is not stored: it is a route read at
     /// send time, so a changed `proxyUrl` applies to entries already queued.
+    /// `attempts` counts server and local failures (never network ones); `firstServerFailureAt`
+    /// is the wall time of the first counted failure once the clock is set. Pauses are not
+    /// stored: they live in the queue's memory (`EventQueuePause`).
     struct Entry: Codable, Equatable, Sendable {
-        var v: Int = OfflineEventQueue.schema
         let id: UUID
         var createdAt: Date
         var body: Data
         var attempts: Int = 0
-        // Separate from backoff: only failed queued HTTP retries consume this
-        // budget. Optional for queues written before the limit was introduced.
-        var serverAttempts: Int? = nil
-        var retryAt: Date? = nil
-        var networkFailure = false
-        var queuePause: Bool? = nil
+        var firstServerFailureAt: Date? = nil
         var identityLifetime: String? = nil
         var finalAnonymous: Bool? = nil
+        var v: Int = OfflineEventQueue.schema
     }
     /// A stored entry whose body cannot be sent (not a JSON object): damaged, not a local
     /// failure. The queue skips it, removes it and counts it as lost (row 22).
@@ -106,17 +109,22 @@ internal actor OfflineEventQueue {
     private var ephemeral: Set<UUID> = []
     private var flights: [UUID: Flight] = [:]
     private var terminal: Set<UUID> = []
-    private var cleanupAfter: Date?
+    /// On `clock`: when entries waiting for a removal or a failed preparation are looked at again.
+    private var cleanupAfter: TimeInterval?
     private var drain: (id: UUID, task: Task<Void, Never>)?
-    private var queueBackoffLevel = 0
     private var retryTask: Task<Void, Never>?
-    private var retryDeadline: Date?
+    /// On `clock`: when the armed timer fires.
+    private var retryDeadline: TimeInterval?
     private var retryTimerId: UUID?
     private var suspended = true
     private var observers: [NSObjectProtocol] = []
     private let monitorFactory: @Sendable () -> NWPathMonitor?
     private var monitor: NWPathMonitor?
     private var networkAvailable = false
+    /// The queue's one pause, in memory on the monotonic clock (iOS decision 2).
+    private var pause: EventQueuePause
+    /// An online server failure has been reported and no deferred send was delivered since.
+    private var serverIncidentReported = false
 
     init(fileURL: URL, settings: @escaping @Sendable () -> OfflineQueueSettings = { OfflineQueueSettings() },
          now: @escaping @Sendable () -> Date = { Date() },
@@ -143,9 +151,22 @@ internal actor OfflineEventQueue {
         self.report = report
         self.send = send
         self.monitorFactory = monitorFactory
+        self.pause = EventQueuePause(clock: clock, jitter: jitter)
     }
 
     nonisolated func generationToken() -> UInt64 { epoch.read() }
+
+    func pauseKindForTests() -> EventQueuePause.Kind? { pause.kind() }
+    func pauseRemainingForTests() -> TimeInterval { pause.remaining() }
+    /// Tests: what the path monitor would report.
+    func networkPathChangedForTests(_ satisfied: Bool) async { await networkChanged(satisfied) }
+
+    /// The network is evidently back (an online `/visit`, `/choose` or `/event` 2xx, the return
+    /// to the foreground, a restored network path): ends a network pause only, then looks again.
+    func requestSucceeded() async {
+        pause.networkRecovered()
+        await wake()
+    }
 
     func start() async {
         suspended = false
@@ -174,7 +195,7 @@ internal actor OfflineEventQueue {
         let pending = pendingWakes
         pending.add(1)
         Task { [weak self] in
-            await self?.wake(networkRecovered: true)
+            await self?.requestSucceeded()
             pending.add(-1)
         }
     }
@@ -192,6 +213,8 @@ internal actor OfflineEventQueue {
         observers = []
         monitor?.cancel()
         monitor = nil
+        // The next start's monitor reports the path afresh: its first satisfied path is a recovery.
+        networkAvailable = false
         drain?.task.cancel()
         for flight in flights.values where !flight.initial { flight.task?.cancel() }
         if let drain { await drain.task.value }
@@ -200,15 +223,18 @@ internal actor OfflineEventQueue {
     private func networkChanged(_ available: Bool) async {
         let restored = available && !networkAvailable
         networkAvailable = available
-        if restored { await wake(networkRecovered: true) }
+        if restored { await requestSucceeded() }
     }
 
+    /// Settings changed (enabled, limits): the queue looks again; only a network pause ends.
+    /// Not a host flush: a storage backoff is respected too.
     func settingsChanged() async {
+        pause.networkRecovered()
         retryTask?.cancel()
         retryTask = nil
         retryTimerId = nil
         retryDeadline = nil
-        if !suspended { await runDrain(force: true, networkRecovered: false) }
+        if !suspended { await runDrain(force: false) }
     }
 
     func pendingCount() -> Int {
@@ -376,7 +402,8 @@ internal actor OfflineEventQueue {
         ephemeral = []
         terminal = []
         entries = []
-        queueBackoffLevel = 0
+        // A network or configuration pause ends; a server pause is the server's request and stays.
+        pause.liftClientPauses()
         processLifetimes = [:]
         preserved = []
         unreportedExpired = 0
@@ -388,38 +415,41 @@ internal actor OfflineEventQueue {
         catch { log("Event queue clear could not be persisted"); throw OfflineQueueError.storageUnavailable }
     }
 
-    func flush() async { await runDrain(force: true, networkRecovered: false) }
-
-    private func wake(networkRecovered: Bool = false) async {
-        guard !suspended else { return }
-        await runDrain(force: false, networkRecovered: networkRecovered)
+    /// The host's flush: a network, server or configuration pause ends (every ladder keeps its
+    /// step), then one pass runs. A `Retry-After` pause stays and nothing is sent.
+    func flush() async {
+        guard pause.liftForFlush() else { return }
+        await runDrain(force: true)
     }
 
-    private func runDrain(force: Bool, networkRecovered: Bool) async {
+    private func wake() async {
+        guard !suspended else { return }
+        await runDrain(force: false)
+    }
+
+    /// `force` is a host call: the storage is read and written even while it backs off.
+    private func runDrain(force: Bool) async {
         guard settings().enabled, force || !suspended else { return }
         if let current = drain {
             await current.task.value
             // A joined drain may have made its final scan before this wake's
             // entries became eligible. Recheck instead of losing that wake.
             if drain?.id == current.id { drain = nil }
-            await runDrain(force: force, networkRecovered: networkRecovered)
+            await runDrain(force: force)
             return
         }
         do { try prepare(force: force) }
         catch { storageUnavailable(); scheduleRetry(); return }
-        if !force, activeQueuePause(networkRecovered: networkRecovered) != nil {
+        if pause.remaining() > 0 {
             scheduleRetry()
             return
-        }
-        if force || (networkRecovered && !entries.contains(where: { $0.queuePause == true && !$0.networkFailure })) {
-            queueBackoffLevel = 0
         }
         retryTask?.cancel()
         retryTask = nil
         retryTimerId = nil
         retryDeadline = nil
         let id = UUID()
-        let task = Task { await self.drainEntries(force: force, networkRecovered: networkRecovered) }
+        let task = Task { await self.drainEntries(force: force) }
         drain = (id, task)
         await task.value
         if drain?.id == id { drain = nil; scheduleRetry() }
@@ -427,23 +457,24 @@ internal actor OfflineEventQueue {
 
     /// One pass. The drops of its sends go out as one summary per reason and status when the
     /// pass ends, however it ends (done, stopped, cleared or cancelled).
-    private func drainEntries(force: Bool, networkRecovered: Bool) async {
+    /// A pass sends entries in order until one fails or a pause begins: after a network, server
+    /// or local failure the entry stays and the pass stops; a delivered, rejected or damaged
+    /// entry, or one dropped by the retry budget, leaves and the pass goes on (S7).
+    private func drainEntries(force: Bool) async {
         var drops = DropSummary()
         defer { drops.take().forEach(report) }
         var attempted: Set<UUID> = []
         while !Task.isCancelled && settings().enabled {
             do { try prepare(force: force) }
             catch { storageUnavailable(); return }
-            // Only rewrites (restamp, retry time, attempts) may stay unsaved while sending.
+            // Only rewrites (restamp, attempts) may stay unsaved while sending.
             if removalUnsaved { return }
+            if pause.remaining() > 0 { return }
             guard let entry = entries.first(where: {
                 !attempted.contains($0.id) && !reserved.contains($0.id) && flights[$0.id] == nil && !terminal.contains($0.id)
-                    && (force || ($0.retryAt ?? .distantPast) <= now() || (networkRecovered && $0.networkFailure))
             }) else { return }
             attempted.insert(entry.id)
             _ = await attempt(entry, generation: generationToken(), persisted: true, initial: false, sender: send, drops: &drops)
-            // A permanent rejection is removed and never blocks the next event.
-            // A transient failure stops the drain to avoid hammering an offline host.
             if entries.contains(where: { $0.id == entry.id }) { return }
         }
     }
@@ -472,7 +503,21 @@ internal actor OfflineEventQueue {
             result = await withTaskCancellationHandler(operation: { await task.result }, onCancel: { task.cancel() })
         }
         flights.removeValue(forKey: entry.id)
-        guard generation == generationToken(), !persisted || entries.contains(where: { $0.id == entry.id }) else { return nil }
+        let deferred = !initial
+        let current = generation == generationToken() && (!persisted || entries.contains(where: { $0.id == entry.id }))
+        if case .failure(let error) = result, ReportPolicy.isCancellation(error) {
+            // The answer is unknown: wait like for the network and count nothing (S13).
+            if current, persisted, deferred { pause.network() }
+            return nil
+        }
+        guard current else { return nil }
+        if case .failure(let error) = result, let notSent = error as? EventNotSent {
+            // Row 17: nothing went on the wire, so this is no attempt; wait like for the network.
+            // A disk failure behind it is reported once per type (S3, row 20).
+            if Self.isStorageError(notSent.cause) { storageFailureNoticed(.write, notSent.cause) }
+            if persisted, deferred || pause.kind() == nil { pause.network() }
+            return nil
+        }
         if persisted, case .failure(let error) = result, error is DamagedEntry {
             // Not a delivery failure: the stored body cannot be sent. Skip it for good.
             forget(entry.id)
@@ -485,62 +530,71 @@ internal actor OfflineEventQueue {
         case .success(let value): response = value; failureError = nil
         case .failure(let error): response = nil; failureError = error
         }
-        if let response, response.isSuccess {
-            if !initial { queueBackoffLevel = 0 }
-            if persisted { forget(entry.id) }
-            return response.body
+        guard let failure = EventDeliveryClassifier.classify(response: response, error: failureError, now: now()) else {
+            if persisted {
+                forget(entry.id)
+                // Only a delivery from the queue restarts the ladders and ends an incident (S10).
+                if deferred { pause.delivered(); serverIncidentReported = false }
+            }
+            return response?.body
         }
-        // Retry decisions still take the previous `NetworkError.httpError` path until the queue
-        // applies its own classification; reports already follow the classifier. A failed
-        // attempt alone is never reported: network failures are silent, TLS is one shared
-        // warning, a local failure is reported by type, drops go into the summary.
-        let legacy = failureError ?? NetworkError.httpError(statusCode: response?.status ?? 0, method: "POST")
-        let failure = ReportPolicy.isCancellation(legacy) ? nil
-            : EventDeliveryClassifier.classify(response: response, error: failureError, now: now())
+        // A failed attempt alone is never reported: network failures are silent, TLS is one
+        // shared warning, a local failure is reported by type, drops go into the summary.
         let description = failureDescription(response: response, error: failureError)
-        if let failure {
-            if !persisted { reportUnqueued(failure, description: description, drops: &drops) }
-            else if failure.tls { report(.tls) }
-            else if failure.kind == .local { report(.localFailure(type: description)) }
-        }
-        guard persisted else { return nil }
-        if Self.retryable(legacy) {
-            if let index = entries.firstIndex(where: { $0.id == entry.id }) {
-                var next = entries
-                if !initial, Self.isServerFailure(legacy) {
-                    let failures = min(max(0, next[index].serverAttempts ?? 0), 5) + 1
-                    if failures >= 5 {
-                        log("Event dropped after five queued server failures")
-                        drops.add(.retryBudget, error: description)
-                        forget(entry.id)
-                        return nil
-                    }
-                    next[index].serverAttempts = failures
-                }
-                let attempts = min(max(0, next[index].attempts), 30)
-                next[index].attempts = attempts + 1
-                let schedule: [Double] = [5, 15, 45, 120, 300, 900]
-                let random = jitter()
-                let factor = 0.8 + 0.4 * (random.isFinite ? min(max(0, random), 1) : 0.5)
-                let level = initial ? attempts : queueBackoffLevel
-                next[index].retryAt = now().addingTimeInterval(schedule[min(level, schedule.count - 1)] * factor)
-                next[index].networkFailure = !Self.isServerFailure(legacy)
-                next[index].queuePause = true
-                if !initial { queueBackoffLevel = min(queueBackoffLevel + 1, 30) }
-                else { queueBackoffLevel = max(queueBackoffLevel, min(attempts + 1, 30)) }
-                // A refused backoff write cannot authorize a fresh identity or
-                // remove the already durable original event.
-                do { try persist(next, keepOnFailure: true) }
-                catch { log("Event retry timing could not be persisted") }
-            }
-        } else {
-            // A local failure (an invalid address) was reported above; an HTTP refusal is a drop.
-            if failure?.kind != .local, let status = response?.status {
-                drops.add(.rejected, status: status, error: description)
-            }
+        guard persisted else { reportUnqueued(failure, description: description, drops: &drops); return nil }
+        if failure.tls { report(.tls) }
+        if failure.kind == .local { report(.localFailure(type: description)) }
+        switch failure.kind {
+        case .network:
+            // Online callers share one pause: an online network failure only pauses an idle queue,
+            // and never shortens or replaces another pause.
+            if deferred || pause.kind() == nil { pause.network() }
+        case .rejected:
+            drops.add(.rejected, status: failure.status, error: description)
             forget(entry.id)
+        case .server, .local, .retryAfter, .configuration:
+            // Retry-After and configuration follow the server rule until they get their own.
+            if countFailure(entry.id, description: description, drops: &drops) { return nil }
+            // A running server pause keeps its step and end; a longer pause of another kind stays.
+            pause.server()
+            // One warning per incident, for an online server answer, while the server pause runs.
+            if !deferred, failure.kind != .local, !serverIncidentReported, pause.kind() == .server {
+                serverIncidentReported = true
+                report(.serverIncident(status: failure.status, retryAfter: nil))
+            }
         }
         return nil
+    }
+
+    /// Counts a server or local failure against the stored entry `id`: one more attempt and,
+    /// once the wall clock is set (`minPlausibleWallClock`), its first failure time when it has
+    /// none, has one in the future (the clock moved back) or one from before the clock was set.
+    /// While the clock is not set the time is left alone and the budget is not checked, so no
+    /// budget runs from a bogus time. Returns true when the budget is spent (at least
+    /// `maxServerAttempts` attempts and `serverBudget` since the first failure): the entry is
+    /// dropped into `drops` and no pause follows.
+    private func countFailure(_ id: UUID, description: String, drops: inout DropSummary) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
+        let time = now()
+        var value = entries[index]
+        value.attempts = max(0, value.attempts) < Int.max ? max(0, value.attempts) + 1 : Int.max
+        if time >= Self.minPlausibleWallClock {
+            if let first = value.firstServerFailureAt, first <= time, first >= Self.minPlausibleWallClock {}
+            else { value.firstServerFailureAt = time }
+            if value.attempts >= Self.maxServerAttempts, let first = value.firstServerFailureAt,
+               time.timeIntervalSince(first) >= Self.serverBudget {
+                log("Event dropped after its retry budget")
+                drops.add(.retryBudget, error: description)
+                forget(id)
+                return true
+            }
+        }
+        var next = entries
+        next[index] = value
+        // A refused write keeps the count in memory as unsaved state; it is reported once.
+        do { try persist(next, keepOnFailure: true) }
+        catch { log("Event attempt count could not be persisted") }
+        return false
     }
 
     /// An online send that is not in the queue (queue off, write refused): reported by the
@@ -568,31 +622,25 @@ internal actor OfflineEventQueue {
             // because its local deletion failed. It leaves memory now, so any later successful
             // write (another flight's retry time, a reserve) also removes it from disk.
             removalUnsaved = true
-            cleanupAfter = now().addingTimeInterval(5)
+            cleanupAfter = clock() + 5
             log("Delivered or rejected event could not be removed from storage")
         }
     }
 
-    private func activeQueuePause(networkRecovered: Bool = false) -> Date? {
-        entries.first { entry in
-            entry.queuePause == true && !terminal.contains(entry.id)
-                && (entry.retryAt ?? .distantPast) > now()
-                && !(networkRecovered && entry.networkFailure)
-        }?.retryAt
-    }
-
+    /// Arms the one timer, on `clock`, for the end of the pause (or a short fallback when entries
+    /// wait without one), a pending cleanup or the end of the storage backoff, at most 1080 s ahead.
     private func scheduleRetry() {
         guard !suspended, settings().enabled else { return }
+        let time = clock()
         let eligible = entries.filter { !reserved.contains($0.id) && flights[$0.id] == nil }
-        let fallback = now().addingTimeInterval(5)
-        var candidates: [Date] = []
+        var candidates: [TimeInterval] = []
         if !eligible.isEmpty || cleanupAfter != nil {
-            candidates.append(activeQueuePause() ?? eligible.map { terminal.contains($0.id) ? (cleanupAfter ?? fallback) : ($0.retryAt ?? fallback) }.min()
-                ?? cleanupAfter ?? fallback)
+            let left = pause.remaining()
+            candidates.append(left > 0 ? time + left : cleanupAfter ?? time + 5)
         }
         // An unread file or unsaved state is tried again when the storage backoff ends.
         if storageFailures > 0, !loaded || unsaved != nil {
-            candidates.append(now().addingTimeInterval(max(0, storageRetryAt - clock())))
+            candidates.append(max(time, storageRetryAt))
         }
         guard let earliest = candidates.min() else { return }
         if retryTask != nil, let retryDeadline, retryDeadline <= earliest { return }
@@ -600,8 +648,8 @@ internal actor OfflineEventQueue {
         retryDeadline = earliest
         let timerId = UUID()
         retryTimerId = timerId
-        let delay = max(0, min(1080, earliest.timeIntervalSince(now())))
-        let nanos = UInt64(delay * 1_000_000_000)
+        let delay = max(0, min(1080, earliest - time))
+        let nanos = UInt64((delay * 1_000_000_000).rounded(.up))
         retryTask = Task { [weak self, retrySleep] in
             do { try await retrySleep(nanos); try Task.checkCancellation() }
             catch { return }
@@ -815,7 +863,7 @@ internal actor OfflineEventQueue {
     private func storageUnavailable() {
         log("Unable to restore or prune the event queue")
         // A storage failure waits for its backoff; anything else is looked at again shortly.
-        if storageFailures == 0 { cleanupAfter = now().addingTimeInterval(5) }
+        if storageFailures == 0 { cleanupAfter = clock() + 5 }
     }
 
     private static func writeFile(_ data: Data, _ url: URL) throws {
@@ -831,18 +879,22 @@ internal actor OfflineEventQueue {
     private func storageFailed(_ operation: StorageOperation, _ error: Error) {
         storageFailures = min(storageFailures + 1, 30)
         storageRetryAt = clock() + min(60, pow(2, Double(storageFailures - 1)))
+        storageFailureNoticed(operation, error)
+    }
+
+    /// Reports a disk failure once per operation and type until a write succeeds.
+    private func storageFailureNoticed(_ operation: StorageOperation, _ error: Error) {
         let type = failureDescription(response: nil, error: error)
         guard reportedStorageFailures.insert("\(operation.rawValue) \(type)").inserted else { return }
         report(.storageFailure(operation, type: type))
     }
 
-    private static func isServerFailure(_ error: Error) -> Bool {
-        if case NetworkError.httpError = error { return retryable(error) }
-        return false
-    }
-
-    private static func retryable(_ error: Error) -> Bool {
-        EngagementTransport.isRetryable(error)
+    /// A disk failure: the queue's own storage error, a Cocoa file error, or a POSIX error that
+    /// is not a socket error. Other Cocoa errors (JSON serialization, 3840) are not the disk.
+    private static func isStorageError(_ error: Error) -> Bool {
+        if error is OfflineQueueError { return true }
+        if let cocoa = error as? CocoaError { return cocoa.isFileError }
+        return (error as NSError).domain == NSPOSIXErrorDomain && !ReportPolicy.isNetwork(error)
     }
 
     deinit {
@@ -853,8 +905,9 @@ internal actor OfflineEventQueue {
 }
 
 extension OfflineEventQueue.Entry {
-    /// Tolerates entries written before `v` existed and ignores retired fields
-    /// such as the stored `endpoint`.
+    /// Tolerates entries written before `v` existed and ignores retired fields such as the
+    /// stored `endpoint` and the stored pause (`serverAttempts`, `retryAt`, `networkFailure`,
+    /// `queuePause`).
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         v = try container.decodeIfPresent(Int.self, forKey: .v) ?? 1
@@ -862,10 +915,7 @@ extension OfflineEventQueue.Entry {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         body = try container.decode(Data.self, forKey: .body)
         attempts = try container.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
-        serverAttempts = try container.decodeIfPresent(Int.self, forKey: .serverAttempts)
-        retryAt = try container.decodeIfPresent(Date.self, forKey: .retryAt)
-        networkFailure = try container.decodeIfPresent(Bool.self, forKey: .networkFailure) ?? false
-        queuePause = try container.decodeIfPresent(Bool.self, forKey: .queuePause)
+        firstServerFailureAt = try container.decodeIfPresent(Date.self, forKey: .firstServerFailureAt)
         identityLifetime = try container.decodeIfPresent(String.self, forKey: .identityLifetime)
         finalAnonymous = try container.decodeIfPresent(Bool.self, forKey: .finalAnonymous)
     }
