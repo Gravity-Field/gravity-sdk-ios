@@ -95,7 +95,7 @@ final class SentryNoWakeTests: XCTestCase {
         _ = await queue.submit(body: body, generation: queue.generationToken())
         let paused = await sender.count
         XCTAssertEqual(paused, 1, "setup: the online send failed and paused the queue")
-        try await action()
+        do { try await action() } catch { await queue.stop(); throw error }
         let deadline = Date().addingTimeInterval(10)
         while !(await queue.isIdleForTests()) {
             guard Date() < deadline else { XCTFail("the queue never became idle"); break }

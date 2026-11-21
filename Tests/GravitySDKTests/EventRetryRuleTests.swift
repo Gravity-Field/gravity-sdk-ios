@@ -26,7 +26,7 @@ final class EventRetryRuleTests: XCTestCase {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file ?? self.file, now: { clocks.wall }, jitter: { 0.5 },
             retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
-            clock: { clocks.mono }, monitorFactory: { nil }, send: { try await sender.send($0) })
+            clock: { clocks.mono }, monitorFactory: { nil }, paceSleep: { _ in }, send: { try await sender.send($0) })
     }
 
     private func entry(_ name: String = "e", attempts: Int = 0, first: Date? = nil) -> OfflineEventQueue.Entry {

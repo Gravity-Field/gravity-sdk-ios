@@ -31,6 +31,18 @@ private final class PendingWakes: @unchecked Sendable {
     func add(_ delta: Int) { lock.lock(); defer { lock.unlock() }; value += delta }
 }
 
+/// The latest application state a lifecycle notification announced since the observers were
+/// added, recorded synchronously on the posting thread. A wake-up applies the latest value, so
+/// notifications that reach the actor out of order still leave the newest state; a notification
+/// that came after the observers beats an initial state read before it.
+private final class ForegroundSignal: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Bool?
+    var latest: Bool? { lock.lock(); defer { lock.unlock() }; return value }
+    func record(_ foreground: Bool) { lock.lock(); defer { lock.unlock() }; value = foreground }
+    func reset() { lock.lock(); defer { lock.unlock() }; value = nil }
+}
+
 /// One serial disk owner and sender per API-key/section namespace. The online
 /// reservation is durable even while it waits for another request's session.
 internal actor OfflineEventQueue {
@@ -46,6 +58,9 @@ internal actor OfflineEventQueue {
     static let serverBudget: TimeInterval = 86_400
     /// Longest event body, in bytes (UTF-8 JSON), the queue writes to disk (row 12).
     static let maxPersistedBodyBytes = 65_536
+    /// The deferred sends of one pass start at least this far apart on `clock` (row 19): at most
+    /// 5 per second. An online send is not paced.
+    static let paceInterval: TimeInterval = 0.2
 
     /// A queued `/event` body. The address is not stored: it is a route read at
     /// send time, so a changed `proxyUrl` applies to entries already queued.
@@ -95,6 +110,7 @@ internal actor OfflineEventQueue {
     private var appliedConfiguration: UInt64 = 0
     private nonisolated let route = RouteRecord()
     private nonisolated let pendingWakes = PendingWakes()
+    private nonisolated let foregroundSignal = ForegroundSignal()
     private let send: Sender
     private let read: @Sendable (URL) throws -> Data
     private let write: @Sendable (Data, URL) throws -> Void
@@ -103,6 +119,14 @@ internal actor OfflineEventQueue {
     private let now: @Sendable () -> Date
     private let jitter: @Sendable () -> Double
     private let retrySleep: @Sendable (UInt64) async throws -> Void
+    /// The pace wait between deferred sends; tests inject it (`paceSleep:`) instead of sleeping.
+    private let paceSleep: @Sendable (UInt64) async throws -> Void
+    /// The running pace wait; the move to the background ends it (a clear or a stop cancels the
+    /// pass that waits).
+    private var paceTask: Task<Void, Error>?
+    /// The application is in the foreground (row 18). In the background no timer is armed and a
+    /// pass makes one send.
+    private var foreground = true
     private let log: @Sendable (String) -> Void
     private nonisolated let report: @Sendable (QueueReport) -> Void
     /// Storage failures already reported, as (operation, error type), until the next successful write.
@@ -165,6 +189,7 @@ internal actor OfflineEventQueue {
          identityLifetime: EventIdentityLifetime? = nil,
          clock: @escaping @Sendable () -> TimeInterval = { MonotonicClock.now() },
          monitorFactory: @escaping @Sendable () -> NWPathMonitor? = { NWPathMonitor() },
+         paceSleep: @escaping @Sendable (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) },
          read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) },
          write: @escaping @Sendable (Data, URL) throws -> Void = { data, url in try OfflineEventQueue.writeFile(data, url) }, send: @escaping Sender) {
         self.fileURL = fileURL
@@ -177,6 +202,7 @@ internal actor OfflineEventQueue {
         self.now = now
         self.jitter = jitter
         self.retrySleep = retrySleep
+        self.paceSleep = paceSleep
         self.log = log
         self.report = report
         self.send = send
@@ -235,34 +261,108 @@ internal actor OfflineEventQueue {
         await wake()
     }
 
-    func start() async {
+    /// Starts the queue in the application state `foreground` (row 18) and looks at it.
+    func start(foreground: Bool = true) async {
+        await start(initialForeground: { foreground })
+    }
+
+    /// Starts the queue: adds the observers (an online Gravity answer, the network path, the
+    /// application's move to the background and back), then reads the initial application state
+    /// with `initialForeground`, which loses to any lifecycle notification posted after the
+    /// observers were added, and looks at the queue. Without `UIApplication` notifications (an
+    /// app extension) the queue stays in the state it starts in.
+    func start(initialForeground: @Sendable () async -> Bool) async {
         suspended = false
         if observers.isEmpty {
+            foregroundSignal.reset()
+            let center = NotificationCenter.default
             observers = [
-                NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification,
-                    object: nil, queue: nil) { [weak self] _ in self?.scheduleRecoveryWake() },
+                center.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                    object: nil, queue: nil) { [weak self] _ in self?.scheduleForeground(false) },
+                center.addObserver(forName: UIApplication.willEnterForegroundNotification,
+                    object: nil, queue: nil) { [weak self] _ in self?.scheduleForeground(true) },
+                // Also after a launch whose initial state read said background while the scene
+                // was coming up: becoming active is the foreground whatever came before.
+                center.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                    object: nil, queue: nil) { [weak self] _ in self?.scheduleForeground(true) },
                 // Posted only by online /visit, /choose and /event answers (see `makeRequest`).
-                NotificationCenter.default.addObserver(forName: .gravitySDKRequestSucceeded,
+                center.addObserver(forName: .gravitySDKRequestSucceeded,
                     object: nil, queue: nil) { [weak self] _ in self?.scheduleRecoveryWake() }
             ]
             if let monitor = monitorFactory() {
                 monitor.pathUpdateHandler = { [weak self] path in
-                    Task { await self?.networkChanged(path.status == .satisfied) }
+                    self?.scheduleNetworkChange(path.status == .satisfied)
                 }
                 self.monitor = monitor
                 monitor.start(queue: DispatchQueue(label: "GravitySDK.event-queue.network"))
             }
         }
+        let initial = await initialForeground()
+        if foregroundSignal.latest == nil { applyForeground(initial) }
         await wake()
     }
+
+    /// The application went to the background (false) or came back (true); only a change does
+    /// something. In the background the timer is cancelled and none is armed, a pass stops after
+    /// the send under way and a pace wait ends; a running pause keeps its end on `clock`. The
+    /// return ends a network pause only (row 3) and looks again: what is left of any other
+    /// pause is waited for with a timer.
+    func setForeground(_ foreground: Bool) async {
+        guard applyForeground(foreground) else { return }
+        guard foreground else { return }
+        pause.networkRecovered()
+        await wake()
+    }
+
+    /// Records the application state; returns whether it changed. Going to the background stops
+    /// the timer and the pace wait.
+    @discardableResult
+    private func applyForeground(_ value: Bool) -> Bool {
+        guard foreground != value else { return false }
+        foreground = value
+        if !value {
+            cancelRetryTimer()
+            paceTask?.cancel()
+        }
+        return true
+    }
+
+    private func cancelRetryTimer() {
+        retryTask?.cancel()
+        retryTask = nil
+        retryTimerId = nil
+        retryDeadline = nil
+    }
+
+    /// Tests: a queue timer is armed.
+    var hasRetryTimerForTests: Bool { retryTask != nil }
+    /// Tests: the queue takes the application for being in the foreground.
+    var isForegroundForTests: Bool { foreground }
 
     /// Counted synchronously, so a test that posts and then waits for `isIdleForTests`
     /// cannot miss a wake-up that has not reached the actor yet.
     private nonisolated func scheduleRecoveryWake() {
+        scheduleWake { await $0.requestSucceeded() }
+    }
+
+    /// A lifecycle notification: recorded at once, applied as the latest state recorded.
+    private nonisolated func scheduleForeground(_ foreground: Bool) {
+        foregroundSignal.record(foreground)
+        scheduleWake { queue in
+            if let latest = queue.foregroundSignal.latest { await queue.setForeground(latest) }
+        }
+    }
+
+    private nonisolated func scheduleNetworkChange(_ available: Bool) {
+        scheduleWake { await $0.networkChanged(available) }
+    }
+
+    /// Runs `work` on the queue, counted in `pendingWakes` until it ends (`isIdleForTests`).
+    private nonisolated func scheduleWake(_ work: @escaping @Sendable (OfflineEventQueue) async -> Void) {
         let pending = pendingWakes
         pending.add(1)
         Task { [weak self] in
-            await self?.requestSucceeded()
+            if let self { await work(self) }
             pending.add(-1)
         }
     }
@@ -272,10 +372,8 @@ internal actor OfflineEventQueue {
 
     func stop() async {
         suspended = true
-        retryTask?.cancel()
-        retryTask = nil
-        retryTimerId = nil
-        retryDeadline = nil
+        cancelRetryTimer()
+        paceTask?.cancel()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         observers = []
         monitor?.cancel()
@@ -586,15 +684,21 @@ internal actor OfflineEventQueue {
     }
 
     /// One pass. The drops of its sends go out as one summary per reason and status when the
-    /// pass ends, however it ends (done, stopped, cleared or cancelled).
+    /// pass ends, however it ends (done, stopped, cleared, cancelled or in the background).
     /// A pass sends entries in order until one fails or a pause begins: after a network, server
     /// or local failure the entry stays and the pass stops; a delivered, rejected or damaged
     /// entry, or one dropped by the retry budget, leaves and the pass goes on (S7).
+    /// Sends start at least `paceInterval` apart on `clock` (row 19); the wait is not a pause.
+    /// In the background the pass stops after one send (row 18), checked before each send.
     private func drainEntries(force: Bool) async {
         var drops = DropSummary()
         defer { drops.take().forEach(report) }
         var attempted: Set<UUID> = []
+        var sent = false
+        // When the previous send of this pass began, on `clock`.
+        var lastSendAt: TimeInterval?
         while !Task.isCancelled && settings().enabled {
+            if sent && !foreground { return }
             do { try prepare(force: force) }
             catch { storageUnavailable(); return }
             // Only rewrites (restamp, attempts) may stay unsaved while sending.
@@ -603,10 +707,39 @@ internal actor OfflineEventQueue {
             guard let entry = entries.first(where: {
                 !attempted.contains($0.id) && !reserved.contains($0.id) && flights[$0.id] == nil && !terminal.contains($0.id)
             }) else { return }
+            if let wait = paceWait(since: lastSendAt) {
+                await waitForPace(wait)
+                // The interval is over, even by a clock that stood still or moved back. What
+                // changed meanwhile (a pause, a clear, the background) is looked at from the top.
+                lastSendAt = nil
+                continue
+            }
             attempted.insert(entry.id)
+            sent = true
+            lastSendAt = clock()
             let outcome = await attempt(entry, generation: generationToken(), persisted: true, initial: false, sender: send, drops: &drops)
             if !outcome.goOn && entries.contains(where: { $0.id == entry.id }) { return }
         }
+    }
+
+    /// What is left of `paceInterval` since `lastSendAt`, in nanoseconds, or nil when nothing is;
+    /// a clock that moved back waits the interval, no longer.
+    private func paceWait(since lastSendAt: TimeInterval?) -> UInt64? {
+        guard let lastSendAt else { return nil }
+        let elapsed = clock() - lastSendAt
+        let left = elapsed < 0 ? Self.paceInterval : Self.paceInterval - elapsed
+        guard left > 0 else { return nil }
+        return max(1, UInt64((left * 1_000_000_000).rounded()))
+    }
+
+    /// Sleeps `nanos` with `paceSleep`, or less when the app goes to the background or the pass
+    /// is cancelled (clear, stop). Not in the background at all.
+    private func waitForPace(_ nanos: UInt64) async {
+        guard foreground else { return }
+        let task = Task<Void, Error> { [paceSleep] in try await paceSleep(nanos) }
+        paceTask = task
+        await withTaskCancellationHandler(operation: { _ = await task.result }, onCancel: { task.cancel() })
+        if paceTask == task { paceTask = nil }
     }
 
     /// The result of one send: the 2xx body, and whether a pass goes on although the entry
@@ -822,8 +955,9 @@ internal actor OfflineEventQueue {
 
     /// Arms the one timer, on `clock`, for the end of the pause (or a short fallback when entries
     /// wait without one), a pending cleanup or the end of the storage backoff, at most 1080 s ahead.
+    /// None in the background (row 18): the return looks again and arms it for what is left.
     private func scheduleRetry() {
-        guard !suspended, settings().enabled else { return }
+        guard !suspended, foreground, settings().enabled else { return }
         let time = clock()
         let eligible = entries.filter { !reserved.contains($0.id) && flights[$0.id] == nil }
         var candidates: [TimeInterval] = []

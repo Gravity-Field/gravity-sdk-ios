@@ -166,9 +166,19 @@ public class GravitySDK {
             if let previous { await previous.visibleImpressionDelivery.stop() }
             await next.visibleImpressionDelivery.start()
             if configurationChanged { await nextEventQueue.configurationMarked() }
-            await nextEventQueue.start()
+            // The application state is read on the main thread after the queue's observers are
+            // added (S17), so a lifecycle notification posted meanwhile wins over a stale read.
+            // A launch in the background (a push, a background fetch) starts the queue there;
+            // no `UIApplication` (an app extension) reads as the foreground.
+            await nextEventQueue.start(initialForeground: {
+                if let forced = initialForegroundForTests { return forced }
+                return await MainActor.run { UIApplication.shared.applicationState != .background }
+            })
         }
     }
+
+    /// Tests: the application state the queue starts in, instead of `applicationState`.
+    static var initialForegroundForTests: Bool?
 
     static func waitForDeliveryTransitionForTests() async { await deliveryTransition?.value }
 
