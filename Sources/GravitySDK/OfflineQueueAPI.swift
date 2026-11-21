@@ -2,7 +2,8 @@ import Foundation
 
 extension GravitySDK {
     /// Applies to optional /event delivery only; modal WRIMP keeps its separate
-    /// mandatory durable store. These settings survive SDK initialization.
+    /// mandatory durable store. These settings survive SDK initialization. A change
+    /// makes the queue look again and ends only a pause after a network failure.
     public var offlineQueueSettings: OfflineQueueSettings {
         get { OfflineQueueConfiguration.shared.value }
         set {
@@ -13,7 +14,11 @@ extension GravitySDK {
         }
     }
 
-    /// Attempts queued events now. Replayed responses never present campaigns.
+    /// Attempts queued events now, ending a pause after a network failure, a server
+    /// error or a configuration error (401, 403, 404, 407, 3xx); a growing pause keeps
+    /// its step. A pause the server asked for with `Retry-After` is respected: nothing
+    /// is sent. With the queue disabled nothing is sent and no pause ends. Replayed
+    /// responses never present campaigns.
     public func flushQueue() async {
         guard Self.isInitialized else { return }
         await offlineEventQueue.flush()

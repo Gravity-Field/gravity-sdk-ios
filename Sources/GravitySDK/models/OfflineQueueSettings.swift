@@ -1,19 +1,43 @@
 import Foundation
 
+/// Settings of the optional offline `/event` queue (`GravitySDK.offlineQueueSettings`).
 public struct OfflineQueueSettings: Equatable, Sendable {
     public let enabled: Bool
     public let maxEntries: Int
     public let maxAge: TimeInterval
 
-    public init(enabled: Bool = true, maxEntries: Int = 500, maxAge: TimeInterval = 7 * 24 * 60 * 60) {
+    /// The defaults: enabled, 500 entries, 7 days.
+    public init() {
+        self.enabled = true
+        self.maxEntries = 500
+        self.maxAge = 7 * 24 * 60 * 60
+    }
+
+    /// Throws `OfflineQueueError.invalidSettings` in any build when `maxEntries` is not positive
+    /// or `maxAge` (seconds) is not a positive finite number. Values are never clamped. To send
+    /// events online only, without the queue, use `enabled: false`.
+    public init(enabled: Bool = true, maxEntries: Int = 500, maxAge: TimeInterval = 7 * 24 * 60 * 60) throws {
+        if let failure = Self.validationFailure(maxEntries: maxEntries, maxAge: maxAge) {
+            throw OfflineQueueError.invalidSettings(failure)
+        }
         self.enabled = enabled
-        self.maxEntries = max(1, maxEntries)
-        self.maxAge = maxAge.isFinite ? max(0, maxAge) : 7 * 24 * 60 * 60
+        self.maxEntries = maxEntries
+        self.maxAge = maxAge
+    }
+
+    /// Why these values are invalid, or nil when they are valid.
+    static func validationFailure(maxEntries: Int, maxAge: TimeInterval) -> String? {
+        if maxEntries <= 0 { return "maxEntries must be positive" }
+        if !maxAge.isFinite || maxAge <= 0 { return "maxAge must be a positive finite number" }
+        return nil
     }
 }
 
-public enum OfflineQueueError: Error {
+public enum OfflineQueueError: Error, Equatable {
+    /// The queue storage could not be written (`clearQueue`).
     case storageUnavailable
+    /// `OfflineQueueSettings` got an invalid value; the message names it.
+    case invalidSettings(String)
 }
 
 internal final class OfflineQueueConfiguration: @unchecked Sendable {

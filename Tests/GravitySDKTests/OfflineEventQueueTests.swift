@@ -65,8 +65,8 @@ final class OfflineEventQueueTests: XCTestCase {
         await queue.stop()
     }
 
-    /// 401 and 404 are configuration failures: they keep the entry (until they get their own
-    /// pause they follow the server rule); only a rejection (other 4xx) drops it.
+    /// 401 and 404 are configuration failures: they keep the entry under a configuration pause
+    /// that a flush lifts; only a rejection (other 4xx) drops it.
     func testRetryableStatusesRetainAndRejectedStatusDoesNotBlock() async throws {
         for status in [408, 429, 500, 503, 400, 401, 404] {
             let root = root()
@@ -117,7 +117,7 @@ extension OfflineEventQueueTests {
         let file = root.appendingPathComponent("events.json")
         let clock = QueueClock()
         let sender = ScriptedSender(fallback: .success(.status(503)))
-        let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 2, maxAge: 10) },
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxEntries: 2, maxAge: 10) },
             now: { clock.now }, send: { try await sender.send($0) })
         let bodies = ["one", "two", "three"].map { Data("{\"id\":\"\($0)\"}".utf8) }
         for body in bodies { _ = await queue.submit(body: body, generation: queue.generationToken()) }
@@ -164,7 +164,7 @@ extension OfflineEventQueueTests {
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), settings: { config.value },
             send: { try await sender.send($0) })
         _ = await queue.submit(body: body, generation: queue.generationToken())
-        config.value = OfflineQueueSettings(enabled: false)
+        config.value = try OfflineQueueSettings(enabled: false)
         await queue.flush()
         await sender.setFallback(.success(.ok()))
         _ = await queue.submit(body: Data("new".utf8), generation: queue.generationToken())
@@ -253,18 +253,18 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let config = OfflineQueueConfiguration()
-        config.value = OfflineQueueSettings(maxAge: 10)
+        config.value = try OfflineQueueSettings(maxAge: 10)
         let clock = QueueClock()
         let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), settings: { config.value },
             now: { clock.now }, send: { try await sender.send($0) })
         _ = await queue.submit(body: body, generation: queue.generationToken())
-        config.value = OfflineQueueSettings(enabled: false, maxAge: 10)
+        config.value = try OfflineQueueSettings(enabled: false, maxAge: 10)
         clock.advance(11)
         let disabled = await queue.pendingCount()
         XCTAssertEqual(disabled, 1)
         await queue.flush()
-        config.value = OfflineQueueSettings(maxAge: 10)
+        config.value = try OfflineQueueSettings(maxAge: 10)
         await queue.flush()
         let enabled = await queue.pendingCount()
         let sends = await sender.count
@@ -355,7 +355,7 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let config = OfflineQueueConfiguration()
-        config.value = OfflineQueueSettings(enabled: false)
+        config.value = try OfflineQueueSettings(enabled: false)
         let sender = ScriptedSender(fallback: .success(.status(503)))
         await sender.setFallback(.success(.ok()))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), settings: { config.value }, send: { try await sender.send($0) })
@@ -395,18 +395,6 @@ extension OfflineEventQueueTests {
 
 
 extension OfflineEventQueueTests {
-    func testZeroTtlStillSendsInitialOnlineEvent() async throws {
-        let root = root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"),
-            settings: { OfflineQueueSettings(maxAge: 0) }, send: { _ in .status(200) })
-        let result = await queue.submit(body: body, generation: queue.generationToken())
-        XCTAssertNotNil(result)
-        let count = await queue.pendingCount()
-        XCTAssertEqual(count, 0)
-        await queue.stop()
-    }
-
     func testLifetimeCallsDoNotWaitForBindingDiskWrite() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
@@ -453,7 +441,7 @@ extension OfflineEventQueueTests {
         let reports = QueueReportSink()
         let clock = QueueClock()
         let sender = ScriptedSender(fallback: .success(.status(503)))
-        let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 1, maxAge: 10) },
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxEntries: 1, maxAge: 10) },
             now: { clock.now }, report: reports.add, send: { try await sender.send($0) })
         _ = await queue.submit(body: body, generation: queue.generationToken())
         _ = await queue.submit(body: body, generation: queue.generationToken())

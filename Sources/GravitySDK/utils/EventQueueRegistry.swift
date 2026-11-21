@@ -13,18 +13,26 @@ internal enum EventQueueRegistry {
     private static var queues: [String: WeakEventQueue] = [:]
     /// Every queue `makeQueue` created that is still alive.
     private static var made: [WeakEventQueue] = []
+    /// Tests: the directory of the namespace files instead of `Application Support/GravitySDK/events`.
+    static var rootOverrideForTests: URL? {
+        get { lock.lock(); defer { lock.unlock() }; return rootOverride }
+        set { lock.lock(); defer { lock.unlock() }; rootOverride = newValue }
+    }
+    private static var rootOverride: URL?
 
     static func queue(apiKey: String, section: String) -> OfflineEventQueue {
         let key = SHA256.hash(data: Data((apiKey + "\n" + section).utf8)).map { String(format: "%02x", $0) }.joined()
         lock.lock()
         defer { lock.unlock() }
-        if let queue = queues[key]?.value { return queue }
-        let root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let root = rootOverride ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("GravitySDK/events", isDirectory: true)
-        let queue = makeQueue(fileURL: root.appendingPathComponent(key + ".json"), apiKey: apiKey)
+        let fileURL = root.appendingPathComponent(key + ".json")
+        // Keyed by file: one queue per namespace file, in Application Support or a test root.
+        if let queue = queues[fileURL.path]?.value { return queue }
+        let queue = makeQueue(fileURL: fileURL, apiKey: apiKey)
         let weak = WeakEventQueue()
         weak.value = queue
-        queues[key] = weak
+        queues[fileURL.path] = weak
         return queue
     }
 

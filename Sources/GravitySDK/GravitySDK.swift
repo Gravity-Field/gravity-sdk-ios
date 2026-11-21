@@ -140,8 +140,17 @@ public class GravitySDK {
 
     internal static func initialize(_ next: GravitySDK, logLevel: LogLevel = .error) {
         GravityLogger.configure(logLevel)
-        let nextEventQueue = next.offlineEventQueue
         let previous = _instance
+        // The route survives initialize, as on Flutter and Android: a re-initialize never
+        // bypasses the proxy until the host calls setOptions again.
+        next.proxyUrl = previous?.proxyUrl
+        let nextEventQueue = next.offlineEventQueue
+        _ = nextEventQueue.routeChanged(next.proxyUrl)
+        // A new key or section may be what the server was waiting for, and the entries of a key
+        // that came back are due again. The same ones again change nothing for the server: a
+        // pause keeps its time and step, and the queue is only woken (by start).
+        let configurationChanged = previous.map { $0.apiKey != next.apiKey || $0.section != next.section } ?? false
+        if configurationChanged { nextEventQueue.markConfigurationChange() }
         previous?.presentationGate.scoped {
             previous?.presentationGate.reset()
             previous?.repository.sessionManager.invalidate()
@@ -156,9 +165,12 @@ public class GravitySDK {
             }
             if let previous { await previous.visibleImpressionDelivery.stop() }
             await next.visibleImpressionDelivery.start()
+            if configurationChanged { await nextEventQueue.configurationMarked() }
             await nextEventQueue.start()
         }
     }
+
+    static func waitForDeliveryTransitionForTests() async { await deliveryTransition?.value }
 
     private static let impressionStoreLock = NSLock()
     private static var impressionStores: [String: VisibleImpressionStore] = [:]
@@ -254,6 +266,11 @@ public class GravitySDK {
     private let contentEventService = ContentEventService.instance
     private let productEventService = ProductEventService.instance
 
+    /// `proxyUrl` is the route of every request, queued `/event` requests included, read at
+    /// send time; it stays across later `initialize` calls. Nil removes the proxy (Gravity API),
+    /// as on Android and in 1.3.1; on Flutter nil keeps it. Removing it is a route change too.
+    /// A new or removed `proxyUrl` ends a configuration or network pause of the event queue (a
+    /// server or `Retry-After` pause stays); the same route again changes nothing.
     public func setOptions(
         options: Options?,
         contentSettings: ContentSettings?,
@@ -264,6 +281,14 @@ public class GravitySDK {
         self.options = options ?? Options()
         self.contentSettings = contentSettings ?? ContentSettings()
         self.proxyUrl = proxyUrl
+        // Compared with the route the queue saw last, so the same proxyUrl set again (on every
+        // screen) lifts nothing. Marked before returning: a configuration answer to a send begun
+        // on the old route sets no pause (S9).
+        let queue = offlineEventQueue
+        if queue.routeChanged(proxyUrl) {
+            queue.markConfigurationChange()
+            Task { await queue.configurationMarked() }
+        }
     }
 
     public func setUser(userId: String, sessionId: String) {

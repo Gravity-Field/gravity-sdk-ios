@@ -10,6 +10,19 @@ private final class EventQueueEpoch: @unchecked Sendable {
     func advance() { lock.lock(); defer { lock.unlock() }; value &+= 1 }
 }
 
+/// The route (`proxyUrl`) a queue last saw; nil is the Gravity API itself.
+private final class RouteRecord: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: String?
+    /// Records `route`; returns whether it differs from the one recorded before.
+    func change(to route: String?) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if value == route { return false }
+        value = route
+        return true
+    }
+}
+
 /// Wake-ups an observer has scheduled but the queue has not finished yet.
 private final class PendingWakes: @unchecked Sendable {
     private let lock = NSLock()
@@ -71,6 +84,11 @@ internal actor OfflineEventQueue {
     nonisolated let fileURL: URL
     nonisolated let identityLifetime: EventIdentityLifetime
     private nonisolated let epoch = EventQueueEpoch()
+    /// Advanced by `markConfigurationChange()` (a new key, section or route), on any thread.
+    private nonisolated let configurationEpoch = EventQueueEpoch()
+    /// The `configurationEpoch` whose change the pause has taken.
+    private var appliedConfiguration: UInt64 = 0
+    private nonisolated let route = RouteRecord()
     private nonisolated let pendingWakes = PendingWakes()
     private let send: Sender
     private let read: @Sendable (URL) throws -> Data
@@ -121,10 +139,15 @@ internal actor OfflineEventQueue {
     private let monitorFactory: @Sendable () -> NWPathMonitor?
     private var monitor: NWPathMonitor?
     private var networkAvailable = false
-    /// The queue's one pause, in memory on the monotonic clock (iOS decision 2).
-    private var pause: EventQueuePause
-    /// An online server failure has been reported and no deferred send was delivered since.
-    private var serverIncidentReported = false
+    /// The queue's one pause, in memory on the monotonic clock (iOS decision 2). Read through
+    /// `pause`, which first takes a configuration change marked on another thread.
+    private var pauseState: EventQueuePause
+    private var pause: EventQueuePause {
+        get { applyConfigurationChanges(); return pauseState }
+        set { pauseState = newValue }
+    }
+    /// Server and `Retry-After` incidents reported with no delivery from the queue since.
+    private var reportedIncidents: Set<EventQueuePause.Kind> = []
 
     init(fileURL: URL, settings: @escaping @Sendable () -> OfflineQueueSettings = { OfflineQueueSettings() },
          now: @escaping @Sendable () -> Date = { Date() },
@@ -151,10 +174,41 @@ internal actor OfflineEventQueue {
         self.report = report
         self.send = send
         self.monitorFactory = monitorFactory
-        self.pause = EventQueuePause(clock: clock, jitter: jitter)
+        self.pauseState = EventQueuePause(clock: clock, jitter: jitter)
     }
 
     nonisolated func generationToken() -> UInt64 { epoch.read() }
+    nonisolated func configurationToken() -> UInt64 { configurationEpoch.read() }
+
+    /// A new key, section or route, marked synchronously by `setOptions` and `initialize` (any
+    /// thread): a configuration answer to a send begun before this call is the old setup's and
+    /// sets no pause (S9), and a configuration or network pause ends the next time the queue
+    /// looks at its pause, before any later failure can start a new one.
+    nonisolated func markConfigurationChange() { configurationEpoch.advance() }
+
+    /// Records `route` (the `proxyUrl` in use, nil for the Gravity API) as the one this queue
+    /// sends to; returns whether it differs from the last one it saw.
+    nonisolated func routeChanged(_ route: String?) -> Bool { self.route.change(to: route) }
+
+    /// A new key, section or route: ends a configuration or network pause (a server or
+    /// `Retry-After` pause stays, every ladder keeps its step) and looks again.
+    func configurationChanged() async {
+        markConfigurationChange()
+        await configurationMarked()
+    }
+
+    /// Takes a change already marked with `markConfigurationChange()` and looks again.
+    func configurationMarked() async {
+        applyConfigurationChanges()
+        await wake()
+    }
+
+    private func applyConfigurationChanges() {
+        let current = configurationEpoch.read()
+        guard current != appliedConfiguration else { return }
+        appliedConfiguration = current
+        pauseState.configurationChanged()
+    }
 
     func pauseKindForTests() -> EventQueuePause.Kind? { pause.kind() }
     func pauseRemainingForTests() -> TimeInterval { pause.remaining() }
@@ -227,7 +281,7 @@ internal actor OfflineEventQueue {
     }
 
     /// Settings changed (enabled, limits): the queue looks again; only a network pause ends.
-    /// Not a host flush: a storage backoff is respected too.
+    /// Not a host flush: every other pause and a storage backoff are respected.
     func settingsChanged() async {
         pause.networkRecovered()
         retryTask?.cancel()
@@ -290,10 +344,10 @@ internal actor OfflineEventQueue {
             if reservation.persisted && !entries.contains(where: { $0.id == id }) { return nil }
         } catch { log("Event identity could not be persisted before send"); scheduleRetry(); return nil }
         reserved.remove(id)
-        let response = await attempt(entry, generation: reservation.generation, persisted: reservation.persisted,
+        let outcome = await attempt(entry, generation: reservation.generation, persisted: reservation.persisted,
             initial: true, sender: sender ?? send, drops: &drops)
         scheduleRetry()
-        guard let response else { return nil }
+        guard let response = outcome.body else { return nil }
         // The live SessionManager lease owns response adoption, as on main.
         return Delivery(data: response, allowsResponse: true)
     }
@@ -416,8 +470,10 @@ internal actor OfflineEventQueue {
     }
 
     /// The host's flush: a network, server or configuration pause ends (every ladder keeps its
-    /// step), then one pass runs. A `Retry-After` pause stays and nothing is sent.
+    /// step), then one pass runs. A `Retry-After` pause stays and nothing is sent. A disabled
+    /// queue returns before touching any pause.
     func flush() async {
+        guard settings().enabled else { return }
         guard pause.liftForFlush() else { return }
         await runDrain(force: true)
     }
@@ -474,15 +530,24 @@ internal actor OfflineEventQueue {
                 !attempted.contains($0.id) && !reserved.contains($0.id) && flights[$0.id] == nil && !terminal.contains($0.id)
             }) else { return }
             attempted.insert(entry.id)
-            _ = await attempt(entry, generation: generationToken(), persisted: true, initial: false, sender: send, drops: &drops)
-            if entries.contains(where: { $0.id == entry.id }) { return }
+            let outcome = await attempt(entry, generation: generationToken(), persisted: true, initial: false, sender: send, drops: &drops)
+            if !outcome.goOn && entries.contains(where: { $0.id == entry.id }) { return }
         }
     }
 
+    /// The result of one send: the 2xx body, and whether a pass goes on although the entry
+    /// stayed (a configuration answer to the old setup).
+    private struct AttemptOutcome {
+        var body: Data?
+        var goOn = false
+    }
+
     private func attempt(_ entry: Entry, generation: UInt64, persisted: Bool, initial: Bool, sender: @escaping Sender,
-                         drops: inout DropSummary) async -> Data? {
+                         drops: inout DropSummary) async -> AttemptOutcome {
         guard generation == generationToken(), !Task.isCancelled, flights[entry.id] == nil,
-              !persisted || entries.contains(where: { $0.id == entry.id }) else { return nil }
+              !persisted || entries.contains(where: { $0.id == entry.id }) else { return AttemptOutcome() }
+        // A configuration answer to a send begun before a new key, section or route is stale.
+        let configuration = configurationEpoch.read()
         let result: Result<EventDeliveryResponse, Error>
         if initial {
             // Keep the live send in its caller's task: cancellation from the
@@ -508,21 +573,21 @@ internal actor OfflineEventQueue {
         if case .failure(let error) = result, ReportPolicy.isCancellation(error) {
             // The answer is unknown: wait like for the network and count nothing (S13).
             if current, persisted, deferred { pause.network() }
-            return nil
+            return AttemptOutcome()
         }
-        guard current else { return nil }
+        guard current else { return AttemptOutcome() }
         if case .failure(let error) = result, let notSent = error as? EventNotSent {
             // Row 17: nothing went on the wire, so this is no attempt; wait like for the network.
             // A disk failure behind it is reported once per type (S3, row 20).
             if Self.isStorageError(notSent.cause) { storageFailureNoticed(.write, notSent.cause) }
             if persisted, deferred || pause.kind() == nil { pause.network() }
-            return nil
+            return AttemptOutcome()
         }
         if persisted, case .failure(let error) = result, error is DamagedEntry {
             // Not a delivery failure: the stored body cannot be sent. Skip it for good.
             forget(entry.id)
             entriesLost(1)
-            return nil
+            return AttemptOutcome()
         }
         let response: EventDeliveryResponse?
         let failureError: Error?
@@ -534,14 +599,14 @@ internal actor OfflineEventQueue {
             if persisted {
                 forget(entry.id)
                 // Only a delivery from the queue restarts the ladders and ends an incident (S10).
-                if deferred { pause.delivered(); serverIncidentReported = false }
+                if deferred { pause.delivered(); reportedIncidents.removeAll() }
             }
-            return response?.body
+            return AttemptOutcome(body: response?.body)
         }
         // A failed attempt alone is never reported: network failures are silent, TLS is one
         // shared warning, a local failure is reported by type, drops go into the summary.
         let description = failureDescription(response: response, error: failureError)
-        guard persisted else { reportUnqueued(failure, description: description, drops: &drops); return nil }
+        guard persisted else { reportUnqueued(failure, description: description, drops: &drops); return AttemptOutcome() }
         if failure.tls { report(.tls) }
         if failure.kind == .local { report(.localFailure(type: description)) }
         switch failure.kind {
@@ -552,18 +617,44 @@ internal actor OfflineEventQueue {
         case .rejected:
             drops.add(.rejected, status: failure.status, error: description)
             forget(entry.id)
-        case .server, .local, .retryAfter, .configuration:
-            // Retry-After and configuration follow the server rule until they get their own.
-            if countFailure(entry.id, description: description, drops: &drops) { return nil }
+        case .retryAfter:
+            // The server said how long to wait: no attempt of the entry (row 4), online either.
+            let wait = failure.retryAfter ?? EventDeliveryClassifier.minRetryAfter
+            pause.retryAfter(wait)
+            reportIncident(.retryAfter, status: failure.status, retryAfter: wait)
+        case .configuration:
+            // Not this entry's fault: every entry would get the same answer. Nothing is counted
+            // or dropped, and an online event stays queued (decision 5).
+            // Take a change marked meanwhile first, then compare with what was taken: a change
+            // marked after the comparison cannot slip under this pause.
+            applyConfigurationChanges()
+            guard appliedConfiguration == configuration else {
+                // The key, section or route changed while this was on the wire: the new setup is
+                // tried at once. A pass goes on; an online entry waits for the woken pass (S9).
+                return AttemptOutcome(goOn: true)
+            }
+            pauseState.configuration()
+            // One report per launch (decision 2), and only while this pause is the one running.
+            if pause.kind() == .configuration, ReportOnceFlag.configuration.claim() {
+                report(.configurationPause(status: failure.status ?? 0))
+            }
+        case .server, .local:
+            if countFailure(entry.id, description: description, drops: &drops) { return AttemptOutcome() }
             // A running server pause keeps its step and end; a longer pause of another kind stays.
             pause.server()
             // One warning per incident, for an online server answer, while the server pause runs.
-            if !deferred, failure.kind != .local, !serverIncidentReported, pause.kind() == .server {
-                serverIncidentReported = true
-                report(.serverIncident(status: failure.status, retryAfter: nil))
+            if !deferred, failure.kind != .local {
+                reportIncident(.server, status: failure.status, retryAfter: nil)
             }
         }
-        return nil
+        return AttemptOutcome()
+    }
+
+    /// One `.serverIncident` per incident of `kind`, and only while a pause of that kind runs: a
+    /// longer pause of another kind masks it (S11). A delivery from the queue ends the incident.
+    private func reportIncident(_ kind: EventQueuePause.Kind, status: Int?, retryAfter: TimeInterval?) {
+        guard pause.kind() == kind, reportedIncidents.insert(kind).inserted else { return }
+        report(.serverIncident(status: status, retryAfter: retryAfter))
     }
 
     /// Counts a server or local failure against the stored entry `id`: one more attempt and,
@@ -768,9 +859,7 @@ internal actor OfflineEventQueue {
         let stamped = time >= Self.minPlausibleWallClock ? entries.map { Self.restamped($0, at: time) } : entries
         let resolvedEntries = try identityLifetime.scoped { try stamped.map { try resolved($0, proposedBody: $0.body) } }
         let live = resolvedEntries.filter { !terminal.contains($0.id) && seen.insert($0.id).inserted }
-        let fresh = live.filter {
-            time.timeIntervalSince($0.createdAt) <= config.maxAge || (config.maxAge == 0 && reserved.contains($0.id))
-        }
+        let fresh = live.filter { time.timeIntervalSince($0.createdAt) <= config.maxAge }
         let next = Array(fresh.suffix(config.maxEntries))
         if next != entries {
             unreportedExpired += live.count - fresh.count

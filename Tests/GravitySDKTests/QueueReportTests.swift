@@ -47,7 +47,7 @@ final class QueueReportTests: XCTestCase {
         try writeEntries(entries(3, createdAt: clocks.wall.addingTimeInterval(-8 * 24 * 3600))
                          + entries(4, createdAt: clocks.wall))
         let sink = QueueReportSink()
-        let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 2) },
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxEntries: 2) },
                                       now: { clocks.wall }, report: sink.add, monitorFactory: { nil },
                                       send: { _ in .ok() })
         let pending = await queue.pendingCount()
@@ -61,7 +61,7 @@ final class QueueReportTests: XCTestCase {
         let clocks = TestClocks()
         try writeEntries(entries(3, createdAt: clocks.wall))
         let sink = QueueReportSink()
-        let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 3) },
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxEntries: 3) },
                                       now: { clocks.wall }, report: sink.add, monitorFactory: { nil },
                                       send: { _ in .ok() })
         let reservation = await queue.reserve(body: eventBody("new"), generation: queue.generationToken())
@@ -74,7 +74,7 @@ final class QueueReportTests: XCTestCase {
         let clocks = TestClocks()
         try writeEntries(entries(3, createdAt: clocks.wall))
         let sink = QueueReportSink()
-        let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 2) },
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxEntries: 2) },
                                       now: { clocks.wall }, report: sink.add, monitorFactory: { nil },
                                       send: { _ in .ok() })
         let reservation = await queue.reserve(body: eventBody("new"), generation: queue.generationToken())
@@ -222,7 +222,7 @@ final class QueueReportTests: XCTestCase {
             .success(.status(401)), .success(.status(403)), .failure(URLError(.timedOut)),
             .failure(NetworkError.invalidURL("ftp://SECRET")),
         ])
-        let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(enabled: false) },
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(enabled: false) },
                                       report: sink.add, monitorFactory: { nil }, send: { try await sender.send($0) })
         for _ in 0..<7 { _ = await queue.submit(body: eventBody(), generation: queue.generationToken()) }
         XCTAssertEqual(sink.reports, [
