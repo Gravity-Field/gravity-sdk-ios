@@ -96,7 +96,8 @@ internal enum ReportPolicy {
         }
     }
 
-    private static func transportCode(_ error: Error) -> Int? {
+    /// The URL error code of `URLError` or `NetworkError.transportError`, nil for anything else.
+    static func transportCode(_ error: Error) -> Int? {
         if case NetworkError.transportError(let code, _, _) = error { return code }
         if let error = error as? URLError { return error.code.rawValue }
         return nil
