@@ -381,6 +381,33 @@ final class EventQueueStoreTests: XCTestCase {
         await liveQueue.stop()
     }
 
+    func testOldNamespaceFilesWithImplausibleTimesAreDatedAndExpireOneTtlLater() async throws {
+        let beforeSync = root.appendingPathComponent(String(repeating: "a", count: 64) + ".json")
+        let old = root.appendingPathComponent(String(repeating: "b", count: 64) + ".json")
+        let early = Date(timeIntervalSince1970: -1_000_000)
+        for (url, modified) in [(beforeSync, early), (old, synced.addingTimeInterval(-8 * 86_400))] {
+            try Data("[]".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+        }
+        func modified(_ url: URL) throws -> Date? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+        }
+        func launch(_ name: Character, at time: Date) async {
+            let queue = OfflineEventQueue(fileURL: root.appendingPathComponent(String(repeating: name, count: 64) + ".json"),
+                                          now: { time }, monitorFactory: { nil }, send: { _ in .ok() })
+            _ = await queue.pendingCount()
+            await queue.stop()
+        }
+        await launch("c", at: Date(timeIntervalSince1970: 1000))
+        XCTAssertEqual(try modified(beforeSync), early, "no sweep before the clock is set")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path), "no sweep before the clock is set")
+        await launch("d", at: synced)
+        XCTAssertEqual(try modified(beforeSync), synced, "a file from before the clock was set is dated and kept")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path), "an old namespace expires by TTL")
+        await launch("e", at: synced.addingTimeInterval(604_801))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: beforeSync.path), "and expires one TTL after it was dated")
+    }
+
     private func waitIdle(_ queue: OfflineEventQueue) async {
         for _ in 0..<500 {
             if await queue.isIdleForTests() { return }

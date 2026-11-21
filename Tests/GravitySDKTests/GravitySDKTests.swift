@@ -755,7 +755,7 @@ final class DurableVisibleImpressionTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let time = Date(timeIntervalSince1970: 1_000_000)
+        let time = Date(timeIntervalSince1970: 1_795_219_200) // a set clock (2026-11-21)
         let stale = time.addingTimeInterval(-604_801)
         var expired: [URL] = []
         for index in 0..<40 {
@@ -881,6 +881,171 @@ final class DurableVisibleImpressionTests: XCTestCase {
             if value == "second" { throw DeliveryFailure.permanent }
         }, retryable: { _ in false }, store: store)
         await delivery.resumePending()
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+}
+
+/// A device without a clock battery shows a WRIMP at 1970 and syncs later (N9, Flutter `ageAt`).
+final class VisibleImpressionClockTests: XCTestCase {
+    private let unset = Date(timeIntervalSince1970: 1000)
+    private let synced = Date(timeIntervalSince1970: 1_795_219_200) // 2026-11-21T00:00Z
+
+    private func temporaryURL() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("wrimp.json")
+    }
+
+    private func storedCreatedAt(_ url: URL) throws -> [Date?] {
+        try JSONDecoder().decode([VisibleImpressionStore.Entry].self, from: Data(contentsOf: url)).map { $0.createdAt }
+    }
+
+    func testAgeIsZeroForTimeTakenBeforeClockWasSet() {
+        let floor = WallClock.minPlausible
+        XCTAssertEqual(VisibleImpressionStore.age(of: unset, at: synced), 0)
+        XCTAssertEqual(VisibleImpressionStore.age(of: floor.addingTimeInterval(-1), at: floor), 0)
+        XCTAssertEqual(VisibleImpressionStore.age(of: floor, at: floor.addingTimeInterval(5)), 5)
+        XCTAssertEqual(VisibleImpressionStore.age(of: synced, at: synced.addingTimeInterval(86_400)), 86_400)
+        XCTAssertEqual(VisibleImpressionStore.age(of: unset, at: unset.addingTimeInterval(7)), 7)
+        XCTAssertEqual(VisibleImpressionStore.age(of: synced, at: unset), unset.timeIntervalSince(synced))
+    }
+
+    func testWrimpShownBeforeClockSyncKeepsProtectionAndIsRestampedOnLoad() throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var time = unset
+        let store = VisibleImpressionStore(fileURL: url, now: { time })
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "c", contentId: "event", urls: ["url"], createdAt: unset))
+        time = synced
+        XCTAssertTrue(store.protects(scope: "A", campaignId: "c"))
+        XCTAssertTrue(store.contains(scope: "A", campaignId: "c"))
+        XCTAssertEqual(store.entries.count, 1)
+        let reloaded = VisibleImpressionStore(fileURL: url, now: { time })
+        XCTAssertEqual(reloaded.entries.first?.createdAt, synced)
+        let stored1 = try storedCreatedAt(url)
+        XCTAssertEqual(stored1, [synced])
+        time = synced.addingTimeInterval(86_399)
+        XCTAssertTrue(reloaded.protects(scope: "A", campaignId: "c"))
+        time = synced.addingTimeInterval(86_400)
+        XCTAssertFalse(reloaded.protects(scope: "A", campaignId: "c"))
+        XCTAssertTrue(reloaded.contains(scope: "A", campaignId: "c"))
+        time = synced.addingTimeInterval(604_799)
+        XCTAssertEqual(reloaded.entries.count, 1)
+        time = synced.addingTimeInterval(604_800)
+        XCTAssertTrue(reloaded.entries.isEmpty)
+    }
+
+    func testClockSetDuringRuntimeRestampsOnceOnPruneAndPersists() throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var time = unset
+        let store = VisibleImpressionStore(fileURL: url, now: { time })
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "c", contentId: "event", urls: ["url"], createdAt: unset))
+        try store.prune()
+        let stored2 = try storedCreatedAt(url)
+        XCTAssertEqual(stored2, [unset]) // nothing to stamp while the clock is not set
+        time = synced
+        try store.prune()
+        XCTAssertEqual(store.entries.first?.createdAt, synced)
+        let stored3 = try storedCreatedAt(url)
+        XCTAssertEqual(stored3, [synced])
+        time = synced.addingTimeInterval(100)
+        try store.prune()
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "other", contentId: "event", urls: ["other"]))
+        XCTAssertEqual(store.entries.first { $0.campaignId == "c" }?.createdAt, synced) // no drift
+        time = synced.addingTimeInterval(86_399)
+        XCTAssertTrue(store.protects(scope: "A", campaignId: "c"))
+        time = synced.addingTimeInterval(86_400)
+        XCTAssertFalse(store.protects(scope: "A", campaignId: "c"))
+        time = synced.addingTimeInterval(604_800)
+        XCTAssertFalse(store.contains(scope: "A", campaignId: "c"))
+    }
+
+    func testImplausibleClockDoesNotClampRealCreationTimes() throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        var time = synced
+        let store = VisibleImpressionStore(fileURL: url, now: { time })
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "c", contentId: "event", urls: ["url"], createdAt: synced))
+        time = unset
+        let reloaded = VisibleImpressionStore(fileURL: url, now: { time })
+        XCTAssertEqual(reloaded.entries.first?.createdAt, synced)
+        let stored4 = try storedCreatedAt(url)
+        XCTAssertEqual(stored4, [synced])
+        XCTAssertTrue(reloaded.protects(scope: "A", campaignId: "c"))
+        try reloaded.insert(.init(id: UUID(), scope: "A", campaignId: "late", contentId: "event", urls: ["late"], createdAt: synced))
+        XCTAssertEqual(reloaded.entries.first { $0.campaignId == "late" }?.createdAt, synced)
+        time = synced.addingTimeInterval(86_400)
+        XCTAssertFalse(reloaded.protects(scope: "A", campaignId: "c"))
+    }
+
+    func testNamespaceSweepDatesFilesWithImplausibleTimesAndExpiresThemOneTtlLater() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let beforeSync = root.appendingPathComponent("before-sync.json")
+        let ahead = root.appendingPathComponent("ahead.json")
+        let old = root.appendingPathComponent("old.json")
+        let current = root.appendingPathComponent("current.json")
+        let early = Date(timeIntervalSince1970: -1_000_000)
+        for (file, modified) in [(beforeSync, early), (ahead, synced.addingTimeInterval(3600)),
+                                 (old, synced.addingTimeInterval(-604_801)), (current, synced)] {
+            try Data("[]".utf8).write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+        }
+        func modified(_ file: URL) -> Date? {
+            (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        }
+        _ = VisibleImpressionStore(fileURL: current, now: { self.unset }, scheduleMaintenance: { $0() })
+        XCTAssertEqual(modified(beforeSync), early) // no sweep before the clock is set
+        XCTAssertTrue(FileManager.default.fileExists(atPath: old.path))
+        _ = VisibleImpressionStore(fileURL: current, now: { self.synced }, scheduleMaintenance: { $0() })
+        XCTAssertEqual(modified(beforeSync), synced) // dated, kept this time
+        XCTAssertEqual(modified(ahead), synced)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        let later = synced.addingTimeInterval(604_801)
+        _ = VisibleImpressionStore(fileURL: current, now: { later }, scheduleMaintenance: { $0() })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: beforeSync.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ahead.path))
+    }
+
+    func testFailedRestampWriteIsRetriedByTheNextPrune() throws {
+        let url = temporaryURL()
+        let directory = url.deletingLastPathComponent()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        var time = unset
+        let store = VisibleImpressionStore(fileURL: url, now: { time })
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "c", contentId: "event", urls: ["url"], createdAt: unset))
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: directory.path)
+        time = synced
+        do { try store.prune(); XCTFail("The write must fail in a read-only directory") } catch {}
+        XCTAssertEqual(store.entries.first?.createdAt, synced) // kept in memory
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: directory.path)
+        time = synced.addingTimeInterval(60)
+        try store.prune()
+        let onDisk = try storedCreatedAt(url)
+        XCTAssertEqual(onDisk, [synced])
+    }
+
+    func testPlausibleClockStillClampsFutureAndAgesNormally() throws {
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let future = synced.addingTimeInterval(3600)
+        var time = future
+        let seed = VisibleImpressionStore(fileURL: url, now: { time })
+        try seed.insert(.init(id: UUID(), scope: "A", campaignId: "c", contentId: "event", urls: ["url"], createdAt: future))
+        time = synced
+        let store = VisibleImpressionStore(fileURL: url, now: { time })
+        XCTAssertEqual(store.entries.first?.createdAt, synced)
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "ahead", contentId: "event", urls: ["ahead"], createdAt: future))
+        XCTAssertEqual(store.entries.first { $0.campaignId == "ahead" }?.createdAt, synced)
+        time = synced.addingTimeInterval(86_399)
+        XCTAssertTrue(store.protects(scope: "A", campaignId: "c"))
+        time = synced.addingTimeInterval(86_400)
+        XCTAssertFalse(store.protects(scope: "A", campaignId: "c"))
+        XCTAssertTrue(store.contains(scope: "A", campaignId: "c"))
+        time = synced.addingTimeInterval(604_800)
         XCTAssertTrue(store.entries.isEmpty)
     }
 }

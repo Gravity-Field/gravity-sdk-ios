@@ -48,9 +48,6 @@ private final class ForegroundSignal: @unchecked Sendable {
 internal actor OfflineEventQueue {
     /// Storage schema written into every entry as `v`.
     static let schema = 1
-    /// 2026-01-01T00:00Z. A device without a clock battery starts near 1970 until it syncs: a wall
-    /// time before this is no time to stamp, clamp or compare creation times with (N7, N8).
-    static let minPlausibleWallClock = Date(timeIntervalSince1970: 1_767_225_600)
 
     /// An entry is dropped by the retry budget only once it has this many counted attempts...
     static let maxServerAttempts = 10
@@ -892,7 +889,7 @@ internal actor OfflineEventQueue {
     }
 
     /// Counts a server or local failure against the stored entry `id`: one more attempt and,
-    /// once the wall clock is set (`minPlausibleWallClock`), its first failure time when it has
+    /// once the wall clock is set (`WallClock.isPlausible`), its first failure time when it has
     /// none, has one in the future (the clock moved back) or one from before the clock was set.
     /// While the clock is not set the time is left alone and the budget is not checked, so no
     /// budget runs from a bogus time. Returns true when the budget is spent (at least
@@ -903,9 +900,8 @@ internal actor OfflineEventQueue {
         let time = now()
         var value = entries[index]
         value.attempts = max(0, value.attempts) < Int.max ? max(0, value.attempts) + 1 : Int.max
-        if time >= Self.minPlausibleWallClock {
-            if let first = value.firstServerFailureAt, first <= time, first >= Self.minPlausibleWallClock {}
-            else { value.firstServerFailureAt = time }
+        if WallClock.isPlausible(time) {
+            if let stamp = WallClock.restamped(value.firstServerFailureAt, at: time) { value.firstServerFailureAt = stamp }
             if value.attempts >= Self.maxServerAttempts, let first = value.firstServerFailureAt,
                time.timeIntervalSince(first) >= Self.serverBudget {
                 log("Event dropped after its retry budget")
@@ -1054,20 +1050,28 @@ internal actor OfflineEventQueue {
 
     /// I6: queue files of other API-key/section namespaces cannot be sent by this queue. Once,
     /// at the first load, those older than the delivery TTL are deleted; this file and the files
-    /// of queues open in this process stay. Deletion failures are ignored.
+    /// of queues open in this process stay. Deletion failures are ignored. Nothing is deleted while
+    /// the clock is not set. Once it is, a file last changed before it was set or in the future
+    /// gets the current time as its modification date and is kept, so it expires one TTL later.
     private func sweepOldNamespaces() {
         guard !namespacesSwept else { return }
         namespacesSwept = true
+        let time = now()
+        guard WallClock.isPlausible(time) else { return }
         let manager = FileManager.default
         let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
         guard let urls = try? manager.contentsOfDirectory(at: fileURL.deletingLastPathComponent(),
                                                           includingPropertiesForKeys: keys) else { return }
         let kept = Set(([fileURL] + EventQueueRegistry.liveFileURLs()).map { $0.resolvingSymlinksInPath().path })
-        let time = now()
         let maxAge = settings().maxAge
         for url in urls where Self.isNamespaceFile(url.lastPathComponent) && !kept.contains(url.resolvingSymlinksInPath().path) {
             guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
-                  let modified = values.contentModificationDate, time.timeIntervalSince(modified) > maxAge else { continue }
+                  let modified = values.contentModificationDate else { continue }
+            if let stamp = WallClock.restamped(modified, at: time) {
+                try? manager.setAttributes([.modificationDate: stamp], ofItemAtPath: url.path)
+                continue
+            }
+            guard time.timeIntervalSince(modified) > maxAge else { continue }
             try? manager.removeItem(at: url)
         }
     }
@@ -1092,7 +1096,7 @@ internal actor OfflineEventQueue {
         let time = now()
         let config = settings()
         var seen: Set<UUID> = []
-        let stamped = time >= Self.minPlausibleWallClock ? entries.map { Self.restamped($0, at: time) } : entries
+        let stamped = entries.map { Self.restamped($0, at: time) }
         let resolvedEntries = try identityLifetime.scoped { try stamped.map { try resolved($0, proposedBody: $0.body) } }
         let live = resolvedEntries.filter { !terminal.contains($0.id) && seen.insert($0.id).inserted }
         let fresh = live.filter { time.timeIntervalSince($0.createdAt) <= config.maxAge }
@@ -1122,9 +1126,9 @@ internal actor OfflineEventQueue {
     }
 
     private static func restamped(_ entry: Entry, at time: Date) -> Entry {
-        guard entry.createdAt > time || entry.createdAt < minPlausibleWallClock else { return entry }
+        guard let stamp = WallClock.restamped(entry.createdAt, at: time) else { return entry }
         var value = entry
-        value.createdAt = time
+        value.createdAt = stamp
         return value
     }
 

@@ -21,6 +21,16 @@ internal final class VisibleImpressionStore {
 
     enum StoreError: Error { case unreadable, capacityExceeded }
 
+    /// How long ago an entry was created, as of `time`, for the 24-hour protection and the
+    /// delivery TTL. A creation time taken before the device clock was set says nothing about the
+    /// age: once the clock is set (`WallClock.isPlausible`), such an entry counts as just created
+    /// until it is restamped with a real time (Flutter `OutboxEntry.ageAt`).
+    static func age(of createdAt: Date?, at time: Date) -> TimeInterval {
+        let created = createdAt ?? .distantPast
+        if WallClock.isPlausible(time) && !WallClock.isPlausible(created) { return 0 }
+        return time.timeIntervalSince(created)
+    }
+
     // Serialize sweeping with this process's atomic writers, including other namespaces.
     private static let diskLock = NSRecursiveLock()
     private static var sweepOffset = 0
@@ -49,6 +59,9 @@ internal final class VisibleImpressionStore {
     private var unreadable = false
     private var reportedReadFailure = false
     private var directoryPrepared = false
+    /// A restamp is in memory but not yet on disk: the next `prune` writes it even with nothing
+    /// to remove.
+    private var restampUnsaved = false
 
     init(fileURL: URL, now: @escaping () -> Date = Date.init,
          log: @escaping (String) -> Void = { _ in },
@@ -96,7 +109,7 @@ internal final class VisibleImpressionStore {
         return snapshot.contains {
             $0.scope == scope && $0.campaignId == campaignId &&
             !$0.urls.isEmpty && ($0.rejectedUrls ?? []).isEmpty &&
-            time.timeIntervalSince($0.createdAt ?? .distantPast) < Self.protectionWindow
+            Self.age(of: $0.createdAt, at: time) < Self.protectionWindow
         }
     }
 
@@ -163,8 +176,10 @@ internal final class VisibleImpressionStore {
         }
         try requireReadable()
         guard !pending.contains(where: { $0.id == entry.id }) else { persisted = true; return }
+        let time = now()
+        restampImplausibleTimes(at: time)
         var entry = entry
-        entry.createdAt = min(entry.createdAt ?? now(), now())
+        entry.createdAt = WallClock.restamped(entry.createdAt, at: time) ?? entry.createdAt ?? time
         guard try JSONEncoder().encode([entry]).count <= Self.maximumBytes else { throw StoreError.capacityExceeded }
         let next = try bounded(liveEntries() + [entry], keeping: entry.id)
         try save(next)
@@ -177,6 +192,7 @@ internal final class VisibleImpressionStore {
     func acknowledge(id: UUID, url: String) throws {
         lock.lock(); defer { lock.unlock() }
         try requireReadable()
+        restampImplausibleTimes(at: now())
         var next = liveEntries()
         guard let index = next.firstIndex(where: { $0.id == id }) else { return }
         next[index].urls.removeAll { $0 == url }
@@ -189,24 +205,48 @@ internal final class VisibleImpressionStore {
     func discard(id: UUID) throws {
         lock.lock(); defer { lock.unlock() }
         try requireReadable()
+        restampImplausibleTimes(at: now())
         pending.removeAll { $0.id == id }
         // Release in-memory protection even if the disk has become unwritable.
-        // A stale disk copy is still bounded by its original creation timestamp.
+        // A stale disk copy is still bounded by its creation timestamp, except one taken before
+        // the clock was set: a later load restamps it, giving a full window from then.
         try save(liveEntries())
     }
 
+    /// Also restamps creation times taken before the clock was set, once it is: the clock may
+    /// have been set since the store was loaded.
     func prune() throws {
         lock.lock(); defer { lock.unlock() }
         try requireReadable()
+        if restampImplausibleTimes(at: now()) { restampUnsaved = true }
         let next = try bounded(liveEntries())
-        if next.count != pending.count { pending = next; try save(next) }
+        if restampUnsaved || next.count != pending.count { pending = next; try save(next) }
+    }
+
+    /// Restamps in memory first, so a failed write keeps the stamp for the next save instead of
+    /// taking a later one (no drift). Returns whether anything changed.
+    @discardableResult
+    private func restampImplausibleTimes(at time: Date) -> Bool {
+        var changed = false
+        let next = pending.map { entry -> Entry in
+            guard let stamp = WallClock.restamped(entry.createdAt, at: time) else { return entry }
+            var value = entry
+            value.createdAt = stamp
+            changed = true
+            return value
+        }
+        if changed {
+            encodedSizes.removeAll()
+            pending = next
+        }
+        return changed
     }
 
     private func liveEntries() -> [Entry] {
         let time = now()
         return pending.filter {
             !$0.urls.isEmpty && ($0.rejectedUrls ?? []).isEmpty &&
-            time.timeIntervalSince($0.createdAt ?? .distantPast) < Self.deliveryTimeToLive
+            Self.age(of: $0.createdAt, at: time) < Self.deliveryTimeToLive
         }
     }
 
@@ -237,7 +277,11 @@ internal final class VisibleImpressionStore {
         return sorted.indices.filter { !dropped.contains($0) }.map { sorted[$0] }
     }
 
+    /// Nothing is swept while the clock is not set. Once it is, a file last changed before it was
+    /// set or in the future gets the current time as its modification date and is kept this
+    /// time, so it expires one TTL later instead of never or at once.
     private func sweepExpiredNamespaces(at time: Date) {
+        guard WallClock.isPlausible(time) else { return }
         let directory = fileURL.deletingLastPathComponent()
         guard let files = try? FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]).sorted(by: { $0.path < $1.path }),
@@ -257,8 +301,13 @@ internal final class VisibleImpressionStore {
                   ["json", "corrupt"].contains(candidate.pathExtension),
                   let values = try? candidate.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
                   values.isRegularFile == true, values.isSymbolicLink != true,
-                  let modified = values.contentModificationDate,
-                  time.timeIntervalSince(modified) > Self.deliveryTimeToLive else { continue }
+                  let modified = values.contentModificationDate else { continue }
+            if let stamp = WallClock.restamped(modified, at: time) {
+                do { try FileManager.default.setAttributes([.modificationDate: stamp], ofItemAtPath: candidate.path) }
+                catch { log("Unable to date WRIMP namespace file") }
+                continue
+            }
+            guard time.timeIntervalSince(modified) > Self.deliveryTimeToLive else { continue }
             do {
                 try FileManager.default.removeItem(at: candidate)
                 removed += 1
@@ -298,14 +347,18 @@ internal final class VisibleImpressionStore {
         var corrupt = false
         var migrated = false
         var decoded: [Entry] = []
+        let time = now()
         if data.count <= Self.maximumBytes,
            let values = (try? JSONSerialization.jsonObject(with: data)) as? [Any] {
             for value in values {
                 if JSONSerialization.isValidJSONObject(value),
                    let bytes = try? JSONSerialization.data(withJSONObject: value),
                    var entry = try? JSONDecoder().decode(Entry.self, from: bytes) {
-                    if entry.createdAt == nil || entry.createdAt! > now() {
-                        entry.createdAt = now()
+                    if entry.createdAt == nil {
+                        entry.createdAt = time
+                        migrated = true
+                    } else if let stamp = WallClock.restamped(entry.createdAt, at: time) {
+                        entry.createdAt = stamp
                         migrated = true
                     }
                     if (value as? [String: Any])?["user"] != nil { migrated = true }
@@ -350,6 +403,7 @@ internal final class VisibleImpressionStore {
         try bytes.write(to: fileURL, options: .atomic)
         #endif
         pending = entries
+        restampUnsaved = false
         // Atomic replacement creates a new file; reapply the no-backup attribute.
         do { try excludeFromBackup(fileURL) }
         catch { log("Unable to exclude WRIMP queue file from backup") }

@@ -74,6 +74,14 @@ func XCTUnwrap<T>(_ value: T?, file: StaticString = #file, line: UInt = #line) t
         try durable.testCorruptStoreRecoversWithoutCreatingQuarantine()
         try durable.testUnreadableFileIsPreservedAndRetriedBeforeInsert()
         try durable.testQueueCapacityAndBackupExclusion()
-        print("42 Swift core regression cases passed (portable harness)")
+        let clock = VisibleImpressionClockTests()
+        clock.testAgeIsZeroForTimeTakenBeforeClockWasSet()
+        try clock.testWrimpShownBeforeClockSyncKeepsProtectionAndIsRestampedOnLoad()
+        try clock.testClockSetDuringRuntimeRestampsOnceOnPruneAndPersists()
+        try clock.testImplausibleClockDoesNotClampRealCreationTimes()
+        try clock.testNamespaceSweepDatesFilesWithImplausibleTimesAndExpiresThemOneTtlLater()
+        try clock.testFailedRestampWriteIsRetriedByTheNextPrune()
+        try clock.testPlausibleClockStillClampsFutureAndAgesNormally()
+        print("49 Swift core regression cases passed (portable harness)")
     }
 }
