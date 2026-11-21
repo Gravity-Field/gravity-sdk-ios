@@ -23,6 +23,9 @@ private final class PendingWakes: @unchecked Sendable {
 internal actor OfflineEventQueue {
     /// Storage schema written into every entry as `v`.
     static let schema = 1
+    /// 2026-01-01T00:00Z. A device without a clock battery starts near 1970 until it syncs: a wall
+    /// time before this is no time to stamp, clamp or compare creation times with (N7, N8).
+    static let minPlausibleWallClock = Date(timeIntervalSince1970: 1_767_225_600)
 
     /// A queued `/event` body. The address is not stored: it is a route read at
     /// send time, so a changed `proxyUrl` applies to entries already queued.
@@ -41,6 +44,11 @@ internal actor OfflineEventQueue {
         var identityLifetime: String? = nil
         var finalAnonymous: Bool? = nil
     }
+    /// A stored entry whose body cannot be sent (not a JSON object): damaged, not a local
+    /// failure. The queue skips it, removes it and counts it as lost (row 22).
+    struct DamagedEntry: Error {}
+    /// The storage is backing off after a failure; nothing was read.
+    private struct StorageBackoff: Error {}
     struct Reservation: Sendable {
         let entry: Entry
         let generation: UInt64
@@ -62,15 +70,34 @@ internal actor OfflineEventQueue {
     private nonisolated let epoch = EventQueueEpoch()
     private nonisolated let pendingWakes = PendingWakes()
     private let send: Sender
+    private let read: @Sendable (URL) throws -> Data
     private let write: @Sendable (Data, URL) throws -> Void
+    private let clock: @Sendable () -> TimeInterval
     private let settings: @Sendable () -> OfflineQueueSettings
     private let now: @Sendable () -> Date
     private let jitter: @Sendable () -> Double
     private let retrySleep: @Sendable (UInt64) async throws -> Void
     private let log: @Sendable (String) -> Void
     private let report: @Sendable (QueueReport) -> Void
-    /// Storage failures already reported, as "operation type", until the next successful write.
+    /// Storage failures already reported, as (operation, error type), until the next successful write.
     private var reportedStorageFailures: Set<String> = []
+    /// What the unsaved state does to the disk, nil once it is saved: a removal only (DELETE) or
+    /// anything else (WRITE). A WRITE is never lowered back to a DELETE before it is saved.
+    private var unsaved: StorageOperation?
+    /// The removal of a delivered or rejected entry is not on disk yet. Passes stop until it is,
+    /// so a restart can resend at most the entries delivered before the failure, as on Android.
+    private var removalUnsaved = false
+    /// Consecutive storage failures and, on `clock`, when the storage may be tried again.
+    private var storageFailures = 0
+    private var storageRetryAt: TimeInterval = 0
+    /// Elements of a newer schema, kept as read and written back by every write but `clear()`.
+    private var preserved: [Any] = []
+    /// Lost entries are reported once per queue instance (row 22).
+    private var unreadableReported = false
+    private var namespacesSwept = false
+    /// Expired and overflowing entries already removed in memory, reported once the disk has it.
+    private var unreportedExpired = 0
+    private var unreportedOverflow = 0
     private var entries: [Entry] = []
     private var loaded = false
     private var processLifetimes: [UUID: UUID] = [:]
@@ -98,9 +125,13 @@ internal actor OfflineEventQueue {
          log: @escaping @Sendable (String) -> Void = { _ in },
          report: @escaping @Sendable (QueueReport) -> Void = { _ in },
          identityLifetime: EventIdentityLifetime? = nil,
+         clock: @escaping @Sendable () -> TimeInterval = { MonotonicClock.now() },
          monitorFactory: @escaping @Sendable () -> NWPathMonitor? = { NWPathMonitor() },
+         read: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) },
          write: @escaping @Sendable (Data, URL) throws -> Void = { data, url in try OfflineEventQueue.writeFile(data, url) }, send: @escaping Sender) {
         self.fileURL = fileURL
+        self.read = read
+        self.clock = clock
         self.identityLifetime = identityLifetime ?? EventIdentityLifetime(
             fileURL: fileURL.deletingLastPathComponent().appendingPathComponent("identity-lifetime.json"), log: log)
         self.write = write
@@ -181,7 +212,7 @@ internal actor OfflineEventQueue {
     }
 
     func pendingCount() -> Int {
-        do { if settings().enabled { try prepare() } else { try load() }; return entries.filter { !terminal.contains($0.id) }.count }
+        do { if settings().enabled { try prepare(force: true) } else { try load(force: true) }; return entries.filter { !terminal.contains($0.id) }.count }
         catch { log("Unable to read or prune the event queue"); return 0 }
     }
 
@@ -198,7 +229,8 @@ internal actor OfflineEventQueue {
                 let pruned = try prepare(deferOverflow: true)
                 let all = entries + [entry]
                 let next = Array(all.suffix(settings().maxEntries))
-                try persist(next)
+                do { try persist(next) }
+                catch { unreportedOverflow += pruned; throw error }
                 let overflow = pruned + all.count - next.count
                 if overflow > 0 { report(.dropped(.overflow, count: overflow)) }
             } catch {
@@ -346,6 +378,9 @@ internal actor OfflineEventQueue {
         entries = []
         queueBackoffLevel = 0
         processLifetimes = [:]
+        preserved = []
+        unreportedExpired = 0
+        unreportedOverflow = 0
         loaded = true
         clearNeedsPersistence = true
         // The host gets the failure as a thrown error; it is not reported.
@@ -370,8 +405,8 @@ internal actor OfflineEventQueue {
             await runDrain(force: force, networkRecovered: networkRecovered)
             return
         }
-        do { try prepare() }
-        catch { log("Unable to restore or prune the event queue"); cleanupAfter = now().addingTimeInterval(5); scheduleRetry(); return }
+        do { try prepare(force: force) }
+        catch { storageUnavailable(); scheduleRetry(); return }
         if !force, activeQueuePause(networkRecovered: networkRecovered) != nil {
             scheduleRetry()
             return
@@ -397,8 +432,10 @@ internal actor OfflineEventQueue {
         defer { drops.take().forEach(report) }
         var attempted: Set<UUID> = []
         while !Task.isCancelled && settings().enabled {
-            do { try prepare() }
-            catch { log("Unable to restore or prune the event queue"); cleanupAfter = now().addingTimeInterval(5); return }
+            do { try prepare(force: force) }
+            catch { storageUnavailable(); return }
+            // Only rewrites (restamp, retry time, attempts) may stay unsaved while sending.
+            if removalUnsaved { return }
             guard let entry = entries.first(where: {
                 !attempted.contains($0.id) && !reserved.contains($0.id) && flights[$0.id] == nil && !terminal.contains($0.id)
                     && (force || ($0.retryAt ?? .distantPast) <= now() || (networkRecovered && $0.networkFailure))
@@ -436,6 +473,12 @@ internal actor OfflineEventQueue {
         }
         flights.removeValue(forKey: entry.id)
         guard generation == generationToken(), !persisted || entries.contains(where: { $0.id == entry.id }) else { return nil }
+        if persisted, case .failure(let error) = result, error is DamagedEntry {
+            // Not a delivery failure: the stored body cannot be sent. Skip it for good.
+            forget(entry.id)
+            entriesLost(1)
+            return nil
+        }
         let response: EventDeliveryResponse?
         let failureError: Error?
         switch result {
@@ -487,8 +530,8 @@ internal actor OfflineEventQueue {
                 else { queueBackoffLevel = max(queueBackoffLevel, min(attempts + 1, 30)) }
                 // A refused backoff write cannot authorize a fresh identity or
                 // remove the already durable original event.
-                do { try persist(next) }
-                catch { entries = next; log("Event retry timing could not be persisted") }
+                do { try persist(next, keepOnFailure: true) }
+                catch { log("Event retry timing could not be persisted") }
             }
         } else {
             // A local failure (an invalid address) was reported above; an HTTP refusal is a drop.
@@ -519,10 +562,12 @@ internal actor OfflineEventQueue {
 
     private func forget(_ id: UUID) {
         terminal.insert(id)
-        do { try persist(entries.filter { $0.id != id }, operation: .delete); terminal.remove(id) }
+        do { try persist(entries.filter { $0.id != id }, operation: .delete, keepOnFailure: true); terminal.remove(id) }
         catch {
-            // Do not resend an acknowledged/permanently rejected event in this
-            // process just because its local deletion failed.
+            // Do not resend an acknowledged/permanently rejected event in this process just
+            // because its local deletion failed. It leaves memory now, so any later successful
+            // write (another flight's retry time, a reserve) also removes it from disk.
+            removalUnsaved = true
             cleanupAfter = now().addingTimeInterval(5)
             log("Delivered or rejected event could not be removed from storage")
         }
@@ -539,10 +584,17 @@ internal actor OfflineEventQueue {
     private func scheduleRetry() {
         guard !suspended, settings().enabled else { return }
         let eligible = entries.filter { !reserved.contains($0.id) && flights[$0.id] == nil }
-        guard !eligible.isEmpty || cleanupAfter != nil else { return }
         let fallback = now().addingTimeInterval(5)
-        let earliest = activeQueuePause() ?? eligible.map { terminal.contains($0.id) ? (cleanupAfter ?? fallback) : ($0.retryAt ?? fallback) }.min()
-            ?? cleanupAfter ?? fallback
+        var candidates: [Date] = []
+        if !eligible.isEmpty || cleanupAfter != nil {
+            candidates.append(activeQueuePause() ?? eligible.map { terminal.contains($0.id) ? (cleanupAfter ?? fallback) : ($0.retryAt ?? fallback) }.min()
+                ?? cleanupAfter ?? fallback)
+        }
+        // An unread file or unsaved state is tried again when the storage backoff ends.
+        if storageFailures > 0, !loaded || unsaved != nil {
+            candidates.append(now().addingTimeInterval(max(0, storageRetryAt - clock())))
+        }
+        guard let earliest = candidates.min() else { return }
         if retryTask != nil, let retryDeadline, retryDeadline <= earliest { return }
         retryTask?.cancel()
         retryDeadline = earliest
@@ -565,13 +617,21 @@ internal actor OfflineEventQueue {
         await wake()
     }
 
-    private func load() throws {
+    /// Reads the file once. A damaged element or file is skipped and counted as lost, an element
+    /// of a newer schema is kept aside (`preserved`), and the losses are reported once per queue
+    /// instance and dropped from disk by the next write. A read failure (not a missing file)
+    /// propagates without touching the file; the next read waits for the storage backoff unless
+    /// `force` (a host call).
+    private func load(force: Bool = false) throws {
         if clearNeedsPersistence { try persist([], operation: .delete); clearNeedsPersistence = false }
         guard !loaded else { return }
+        if !force, storageBackingOff { throw StorageBackoff() }
+        sweepOldNamespaces()
         let data: Data
-        do { data = try Data(contentsOf: fileURL) }
+        do { data = try read(fileURL) }
         catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
             entries = []
+            preserved = []
             loaded = true
             return
         } catch {
@@ -579,74 +639,183 @@ internal actor OfflineEventQueue {
             storageFailed(.write, error)
             throw error
         }
-        // Read/IO failures propagate without changing state or touching the
-        // intact file. The next operation retries reading it.
-        do { entries = try JSONDecoder().decode([Entry].self, from: data) }
-        catch is DecodingError {
-            entries = []
-            loaded = true
-            report(.unreadable(lost: 1, futureVersion: 0))
-            do { try persist([]) } catch { log("Unable to persist the reset event queue") }
-        }
+        let stored = Self.decode(data)
+        entries = stored.entries
+        preserved = stored.preserved
         loaded = true
+        if stored.lost > 0 {
+            markUnsaved(.write)
+            entriesLost(stored.lost)
+        }
+        // The storage works again and nothing waits to be written.
+        if unsaved == nil { storageSaved() }
     }
 
-    /// Drops damaged, expired and overflowing entries. Each reason is reported as one summary
-    /// as soon as the result is written; with `deferOverflow` the overflow count is returned
-    /// for the caller to report instead.
+    /// Decodes element by element. A file that is not a JSON array is one lost entry.
+    private static func decode(_ data: Data) -> (entries: [Entry], preserved: [Any], lost: Int) {
+        guard let array = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return ([], [], 1) }
+        let decoder = JSONDecoder()
+        var entries: [Entry] = []
+        var preserved: [Any] = []
+        var lost = 0
+        for element in array {
+            let object = element as? [String: Any]
+            if let version = object?["v"] as? Int, version > schema { preserved.append(element); continue }
+            guard let object, let bytes = try? JSONSerialization.data(withJSONObject: object),
+                  let entry = try? decoder.decode(Entry.self, from: bytes),
+                  validBody(entry.body), entry.createdAt.timeIntervalSince1970.isFinite else { lost += 1; continue }
+            entries.append(entry)
+        }
+        return (entries, preserved, lost)
+    }
+
+    /// Lost entries go out as one `.unreadable` per queue instance, with their count.
+    private func entriesLost(_ count: Int) {
+        guard count > 0 else { return }
+        guard !unreadableReported else { log("Damaged event queue entries were skipped"); return }
+        unreadableReported = true
+        report(.unreadable(lost: count, futureVersion: preserved.count))
+    }
+
+    /// I6: queue files of other API-key/section namespaces cannot be sent by this queue. Once,
+    /// at the first load, those older than the delivery TTL are deleted; this file and the files
+    /// of queues open in this process stay. Deletion failures are ignored.
+    private func sweepOldNamespaces() {
+        guard !namespacesSwept else { return }
+        namespacesSwept = true
+        let manager = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .isRegularFileKey]
+        guard let urls = try? manager.contentsOfDirectory(at: fileURL.deletingLastPathComponent(),
+                                                          includingPropertiesForKeys: keys) else { return }
+        let kept = Set(([fileURL] + EventQueueRegistry.liveFileURLs()).map { $0.resolvingSymlinksInPath().path })
+        let time = now()
+        let maxAge = settings().maxAge
+        for url in urls where Self.isNamespaceFile(url.lastPathComponent) && !kept.contains(url.resolvingSymlinksInPath().path) {
+            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                  let modified = values.contentModificationDate, time.timeIntervalSince(modified) > maxAge else { continue }
+            try? manager.removeItem(at: url)
+        }
+    }
+
+    /// `^[0-9a-f]{64}\.json$`: SHA-256 of API key and section.
+    private static func isNamespaceFile(_ name: String) -> Bool {
+        guard name.hasSuffix(".json") else { return false }
+        let hash = name.dropLast(5)
+        return hash.count == 64 && hash.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    /// Restamps, rebinds and drops expired and overflowing entries. Once the wall clock is
+    /// plausible, a creation time in the future (row 23) or from before the clock was set (N8)
+    /// becomes now, on disk too; before that nothing is restamped. The result stays in memory
+    /// even when its write fails (the failure is reported, the queue keeps delivering, and a
+    /// restamp is not taken again); while the storage backs off it is not written unless
+    /// `force`. Expired and overflow summaries go out once the disk has the removal; with
+    /// `deferOverflow` the overflow count is returned for the caller to report instead.
     @discardableResult
-    private func prepare(deferOverflow: Bool = false) throws -> Int {
-        try load()
+    private func prepare(deferOverflow: Bool = false, force: Bool = false) throws -> Int {
+        try load(force: force)
         let time = now()
         let config = settings()
         var seen: Set<UUID> = []
-        let valid = entries.filter { Self.validBody($0.body) && $0.createdAt.timeIntervalSince1970.isFinite }
-        let resolvedEntries = try identityLifetime.scoped { try valid.map { try resolved($0, proposedBody: $0.body) } }
+        let stamped = time >= Self.minPlausibleWallClock ? entries.map { Self.restamped($0, at: time) } : entries
+        let resolvedEntries = try identityLifetime.scoped { try stamped.map { try resolved($0, proposedBody: $0.body) } }
         let live = resolvedEntries.filter { !terminal.contains($0.id) && seen.insert($0.id).inserted }
         let fresh = live.filter {
             time.timeIntervalSince($0.createdAt) <= config.maxAge || (config.maxAge == 0 && reserved.contains($0.id))
         }
         let next = Array(fresh.suffix(config.maxEntries))
-        var deferred = 0
         if next != entries {
-            let lost = entries.count - valid.count
-            let expired = live.count - fresh.count
-            let overflow = fresh.count - next.count
-            // Removing entries (delivered, rejected, expired, overflowing) is a delete; rewriting
-            // damaged or rebound entries is a write.
-            let rewrites = lost > 0 || resolvedEntries != valid
-            try persist(next, operation: rewrites ? .write : .delete)
-            if lost > 0 { report(.unreadable(lost: lost, futureVersion: 0)) }
-            if expired > 0 { report(.dropped(.expired, count: expired)) }
-            if deferOverflow { deferred = overflow }
-            else if overflow > 0 { report(.dropped(.overflow, count: overflow)) }
+            unreportedExpired += live.count - fresh.count
+            unreportedOverflow += fresh.count - next.count
+            // Removing entries (delivered, rejected, expired, overflowing) is a delete; restamping
+            // or rebinding entries is a write.
+            let operation: StorageOperation = stamped != entries || resolvedEntries != stamped ? .write : .delete
+            if force || !storageBackingOff { try? persist(next, operation: operation, keepOnFailure: true) }
+            else { markUnsaved(operation); adopt(next) }
+        } else if unsaved != nil, force || !storageBackingOff {
+            try? persist(entries, operation: unsaved, keepOnFailure: true)
+        }
+        var deferred = 0
+        if unsaved == nil {
+            if unreportedExpired > 0 { report(.dropped(.expired, count: unreportedExpired)) }
+            if deferOverflow { deferred = unreportedOverflow }
+            else if unreportedOverflow > 0 { report(.dropped(.overflow, count: unreportedOverflow)) }
+            unreportedExpired = 0
+            unreportedOverflow = 0
         }
         terminal.formIntersection(Set(entries.map(\.id)))
         cleanupAfter = nil
         return deferred
     }
 
-    /// Writes `next`. A failure is reported once per operation and error type until a write
-    /// succeeds; `operation: nil` (clear, which throws to the host) is not reported.
-    private func persist(_ next: [Entry], operation: StorageOperation? = .write) throws {
+    private static func restamped(_ entry: Entry, at time: Date) -> Entry {
+        guard entry.createdAt > time || entry.createdAt < minPlausibleWallClock else { return entry }
+        var value = entry
+        value.createdAt = time
+        return value
+    }
+
+    /// Writes `next` (and the preserved newer-schema elements). A failure is reported once per
+    /// operation and error type until a write succeeds, as the unsaved state's operation: a
+    /// pending WRITE turns a failed DELETE into that WRITE. With `keepOnFailure` the result stays
+    /// in memory as unsaved state; otherwise memory is unchanged. `operation: nil` (clear, which
+    /// throws to the host) is not reported.
+    private func persist(_ next: [Entry], operation: StorageOperation? = .write, keepOnFailure: Bool = false) throws {
+        let previous = unsaved
+        if let operation { markUnsaved(operation) }
         let directory = fileURL.deletingLastPathComponent()
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try write(JSONEncoder().encode(next), fileURL)
+            try write(encode(next), fileURL)
         } catch {
-            if let operation { storageFailed(operation, error) }
+            if let operation {
+                storageFailed(unsaved ?? operation, error)
+                if keepOnFailure { adopt(next) } else { unsaved = previous }
+            }
             throw error
         }
-        reportedStorageFailures = []
+        unsaved = nil
+        removalUnsaved = false
+        storageSaved()
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var resource = directory
         try? resource.setResourceValues(values)
+        adopt(next)
+    }
+
+    private func encode(_ next: [Entry]) throws -> Data {
+        let data = try JSONEncoder().encode(next)
+        guard !preserved.isEmpty else { return data }
+        guard let current = try JSONSerialization.jsonObject(with: data) as? [Any] else { throw CocoaError(.coderInvalidValue) }
+        return try JSONSerialization.data(withJSONObject: current + preserved)
+    }
+
+    /// Makes `next` the queue's state in memory.
+    private func adopt(_ next: [Entry]) {
         let kept = Set(next.map(\.id))
         for (id, flight) in flights where flight.persisted && !kept.contains(id) { flight.task?.cancel() }
         reserved.formIntersection(kept.union(ephemeral))
         entries = next
         processLifetimes = processLifetimes.filter { kept.contains($0.key) || ephemeral.contains($0.key) }
+    }
+
+    private func storageSaved() {
+        reportedStorageFailures = []
+        storageFailures = 0
+        storageRetryAt = 0
+    }
+
+    private func markUnsaved(_ operation: StorageOperation) {
+        if unsaved != .write { unsaved = operation }
+    }
+
+    private var storageBackingOff: Bool { storageFailures > 0 && storageRetryAt > clock() }
+
+    private func storageUnavailable() {
+        log("Unable to restore or prune the event queue")
+        // A storage failure waits for its backoff; anything else is looked at again shortly.
+        if storageFailures == 0 { cleanupAfter = now().addingTimeInterval(5) }
     }
 
     private static func writeFile(_ data: Data, _ url: URL) throws {
@@ -658,7 +827,10 @@ internal actor OfflineEventQueue {
     }
 
     /// A disk failure, never taken for a network failure: one report per operation and type.
+    /// Each failure in a row doubles the storage backoff (1 s … 60 s, on `clock`).
     private func storageFailed(_ operation: StorageOperation, _ error: Error) {
+        storageFailures = min(storageFailures + 1, 30)
+        storageRetryAt = clock() + min(60, pow(2, Double(storageFailures - 1)))
         let type = failureDescription(response: nil, error: error)
         guard reportedStorageFailures.insert("\(operation.rawValue) \(type)").inserted else { return }
         report(.storageFailure(operation, type: type))

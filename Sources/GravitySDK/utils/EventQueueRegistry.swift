@@ -11,6 +11,8 @@ internal enum EventQueueRegistry {
     private static let lock = NSRecursiveLock()
     private static var lifetimes: [String: WeakEventLifetime] = [:]
     private static var queues: [String: WeakEventQueue] = [:]
+    /// Every queue `makeQueue` created that is still alive.
+    private static var made: [WeakEventQueue] = []
 
     static func queue(apiKey: String, section: String) -> OfflineEventQueue {
         let key = SHA256.hash(data: Data((apiKey + "\n" + section).utf8)).map { String(format: "%02x", $0) }.joined()
@@ -24,6 +26,14 @@ internal enum EventQueueRegistry {
         weak.value = queue
         queues[key] = weak
         return queue
+    }
+
+    /// The files of the queues open in this process: another namespace's TTL sweep keeps them.
+    static func liveFileURLs() -> Set<URL> {
+        lock.lock()
+        defer { lock.unlock() }
+        made.removeAll { $0.value == nil }
+        return Set(made.compactMap { $0.value?.fileURL.standardizedFileURL })
     }
 
     static func makeQueue(fileURL: URL, apiKey: String,
@@ -48,6 +58,12 @@ internal enum EventQueueRegistry {
                 return try await GravityRepository.instance.sendDeferredEvent(entry, apiKey: apiKey, queue: queue)
             })
         holder.value = queue
+        let tracked = WeakEventQueue()
+        tracked.value = queue
+        lock.lock()
+        made.removeAll { $0.value == nil }
+        made.append(tracked)
+        lock.unlock()
         return queue
     }
 }

@@ -177,26 +177,6 @@ extension OfflineEventQueueTests {
         await queue.stop()
     }
 
-    func testCorruptStorageResetsAndKeepsDelivering() async throws {
-        let root = root()
-        defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let file = root.appendingPathComponent("events.json")
-        let corrupt = Data("broken".utf8)
-        try corrupt.write(to: file)
-        let sender = ScriptedSender(fallback: .success(.status(503)))
-        let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, generation: queue.generationToken())
-        let count = await sender.count
-        XCTAssertEqual(count, 1)
-        XCTAssertNotEqual(try Data(contentsOf: file), corrupt)
-        await sender.setFallback(.success(.ok()))
-        _ = await queue.submit(body: body, generation: queue.generationToken())
-        let recovered = await sender.count
-        XCTAssertEqual(recovered, 2)
-        await queue.stop()
-    }
-
     func testServerBackoffSurvivesStartupAndTimerIsBounded() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }

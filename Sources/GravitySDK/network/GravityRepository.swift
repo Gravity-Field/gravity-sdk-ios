@@ -481,7 +481,8 @@ internal class GravityRepository {
     func sendDeferredEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, queue: OfflineEventQueue) async throws -> EventDeliveryResponse {
         try Task.checkCancellation()
         let generation = queue.generationToken()
-        guard var body = try JSONSerialization.jsonObject(with: entry.body) as? [String: Any] else { throw NetworkError.invalidResponse }
+        // A stored body that is not a JSON object cannot be sent: the queue drops it as damaged.
+        guard var body = (try? JSONSerialization.jsonObject(with: entry.body)) as? [String: Any] else { throw OfflineEventQueue.DamagedEntry() }
         let user = body["user"] as? [String: Any] ?? [:]
         let session = sessionManager.snapshot(customUser: nil)
         let lifetime = queue.identityLifetime.snapshot()
