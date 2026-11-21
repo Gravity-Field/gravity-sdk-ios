@@ -1,6 +1,11 @@
 import Foundation
 
-/// Settings of the optional offline `/event` queue (`GravitySDK.offlineQueueSettings`).
+/// Settings of the offline `/event` queue (`GravitySDK.offlineQueueSettings`).
+///
+/// `enabled` turns the queue on or off; `maxEntries` is the number of events kept per API key
+/// and section (the oldest is dropped first); `maxAge` is how long, in seconds, an event may wait
+/// before it is dropped. Delivery is at-least-once and happens only while the app is running; see
+/// `GravitySDK.flushQueue()`.
 public struct OfflineQueueSettings: Equatable, Sendable {
     public let enabled: Bool
     public let maxEntries: Int
@@ -14,8 +19,9 @@ public struct OfflineQueueSettings: Equatable, Sendable {
     }
 
     /// Throws `OfflineQueueError.invalidSettings` in any build when `maxEntries` is not positive
-    /// or `maxAge` (seconds) is not a positive finite number. Values are never clamped. To send
-    /// events online only, without the queue, use `enabled: false`.
+    /// or `maxAge` (seconds) is not a positive finite number (zero, negative, infinity or NaN).
+    /// Values are never clamped. To send events online only, without the queue, use
+    /// `enabled: false`.
     public init(enabled: Bool = true, maxEntries: Int = 500, maxAge: TimeInterval = 7 * 24 * 60 * 60) throws {
         if let failure = Self.validationFailure(maxEntries: maxEntries, maxAge: maxAge) {
             throw OfflineQueueError.invalidSettings(failure)

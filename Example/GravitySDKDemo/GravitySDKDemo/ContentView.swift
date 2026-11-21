@@ -143,6 +143,10 @@ struct ContentView: View {
                     ProductsGridExampleView()
                 }
 
+                NavigationLink("Offline queue") {
+                    OfflineQueuePanelView()
+                }
+
                 GravityInlineSwiftUIView(
                     selector: "homepage_inline_banner",
                     pageContext: PageContext(

@@ -38,9 +38,3 @@ internal struct EngagementTransport {
         }
     }
 }
-
-extension Notification.Name {
-    /// An online Gravity API request (`/visit`, `/choose`, `/event`) answered 2xx; wakes the
-    /// offline event queue. Not posted for sdk-sentry, WRIMP/engagement or queued deliveries.
-    static let gravitySDKRequestSucceeded = Notification.Name("ai.gravityfield.GravitySDK.requestSucceeded")
-}
