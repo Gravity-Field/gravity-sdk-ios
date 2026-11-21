@@ -24,14 +24,24 @@ extension GravitySDK {
         await offlineEventQueue.flush()
     }
 
-    /// Drops queued /event requests and cancels their active retries. A request
-    /// already received by the server cannot be recalled. Disk failure throws.
+    /// Drops every queued /event request for good, whatever API key and section it was
+    /// queued under, and cancels their retries. A request already received by the server
+    /// cannot be recalled; the answer to one still on the wire is ignored and the event is
+    /// not queued again.
+    ///
+    /// A pause after a network or configuration error ends. A pause after a server error
+    /// (408, 429, 5xx) or one the server asked for with `Retry-After` stays, with its
+    /// backoff step: queued events are retried only after it ends. A modal visible impression
+    /// (WRIMP) waiting for delivery is not touched and keeps its campaign protected until
+    /// the server confirms it or 24 hours pass. Throws `OfflineQueueError.storageUnavailable`
+    /// when storage refused to remove the events; every queue is still tried.
     public func clearQueue() async throws {
         guard Self.isInitialized else { return }
-        try await offlineEventQueue.clear()
+        try await EventQueueRegistry.clearAll()
     }
 
-    /// Number of /event requests still awaiting delivery, excluding modal WRIMP.
+    /// Number of /event requests of the current API key and section still awaiting
+    /// delivery, excluding modal WRIMP.
     public func pendingDeliveries() async -> Int {
         guard Self.isInitialized else { return 0 }
         return await offlineEventQueue.pendingCount()

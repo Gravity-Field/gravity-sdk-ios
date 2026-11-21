@@ -444,6 +444,10 @@ internal actor OfflineEventQueue {
         return user?["uid"] is String || user?["custom"] is String
     }
 
+    /// Empties this namespace for good, entries of a newer schema included; an answer to a send
+    /// already on the wire is ignored. Ends a network or configuration pause and restarts their
+    /// ladders; a server or `Retry-After` pause keeps its end and step. Throws
+    /// `OfflineQueueError.storageUnavailable` when the empty state could not be written.
     func clear() throws {
         epoch.advance()
         retryTask?.cancel()
@@ -460,6 +464,9 @@ internal actor OfflineEventQueue {
         pause.liftClientPauses()
         processLifetimes = [:]
         preserved = []
+        // Drops found before the clear go out now, so no later summary seems to follow it.
+        if unreportedExpired > 0 { report(.dropped(.expired, count: unreportedExpired)) }
+        if unreportedOverflow > 0 { report(.dropped(.overflow, count: unreportedOverflow)) }
         unreportedExpired = 0
         unreportedOverflow = 0
         loaded = true
@@ -837,7 +844,7 @@ internal actor OfflineEventQueue {
     }
 
     /// `^[0-9a-f]{64}\.json$`: SHA-256 of API key and section.
-    private static func isNamespaceFile(_ name: String) -> Bool {
+    static func isNamespaceFile(_ name: String) -> Bool {
         guard name.hasSuffix(".json") else { return false }
         let hash = name.dropLast(5)
         return hash.count == 64 && hash.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }

@@ -60,6 +60,8 @@ final class OfflineEventWireTests: XCTestCase {
         let pending = await sdk.pendingDeliveries()
         XCTAssertEqual(pending, 1)
         XCTAssertTrue(server.recorded.isEmpty)
+        EventQueueRegistry.rootOverrideForTests = fixture.root
+        defer { EventQueueRegistry.rootOverrideForTests = nil }
         try await sdk.clearQueue()
         sessions.finish(owner)
         _ = await event.value
