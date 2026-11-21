@@ -44,6 +44,8 @@ internal actor OfflineEventQueue {
     static let maxServerAttempts = 10
     /// ...and its first counted failure is at least this old (seconds).
     static let serverBudget: TimeInterval = 86_400
+    /// Longest event body, in bytes (UTF-8 JSON), the queue writes to disk (row 12).
+    static let maxPersistedBodyBytes = 65_536
 
     /// A queued `/event` body. The address is not stored: it is a route read at
     /// send time, so a changed `proxyUrl` applies to entries already queued.
@@ -69,6 +71,9 @@ internal actor OfflineEventQueue {
         let entry: Entry
         let generation: UInt64
         let persisted: Bool
+        /// Not on disk although the queue is on (its write was refused, or the storage was
+        /// backing off and the disk was not tried): a failed online send writes it once more.
+        var retryWrite = false
     }
     /// `data` is the body of a 2xx answer.
     struct Delivery { let data: Data; let allowsResponse: Bool }
@@ -115,6 +120,8 @@ internal actor OfflineEventQueue {
     private var preserved: [Any] = []
     /// Lost entries are reported once per queue instance (row 22).
     private var unreadableReported = false
+    /// A body over `maxPersistedBodyBytes` is reported once per queue instance (row 12).
+    private var tooLargeReported = false
     private var namespacesSwept = false
     /// Expired and overflowing entries already removed in memory, reported once the disk has it.
     private var unreportedExpired = 0
@@ -296,34 +303,84 @@ internal actor OfflineEventQueue {
         catch { log("Unable to read or prune the event queue"); return 0 }
     }
 
+    /// Writes a new event to disk and holds it out of the queue's passes for its online send.
+    /// It is not written, and gets one online attempt only, while the queue is off or when its
+    /// body is over `maxPersistedBodyBytes` (one `.bodyTooLarge` per queue instance). When the
+    /// write is refused, or the storage backs off after a failure (the disk is not tried before
+    /// a send that may well succeed), it gets one online attempt and, if that fails, one more
+    /// write (row 20).
     func reserve(body: Data, generation: UInt64, identity: EventIdentityLifetime.Snapshot? = nil) -> Reservation? {
         guard !Task.isCancelled, generation == generationToken() else { return nil }
         var entry = Entry(id: UUID(), createdAt: now(), body: body)
         let lifetime = identity ?? identityLifetime.snapshot()
         entry.identityLifetime = lifetime.token
         var persisted = settings().enabled
+        var retryWrite = false
         if persisted {
-            guard Self.validBody(body) else { return nil }
-            do {
-                // One overflow summary for this reserve: the prune's and the new entry's.
-                let pruned = try prepare(deferOverflow: true)
-                let all = entries + [entry]
-                let next = Array(all.suffix(settings().maxEntries))
-                do { try persist(next) }
-                catch { unreportedOverflow += pruned; throw error }
-                let overflow = pruned + all.count - next.count
-                if overflow > 0 { report(.dropped(.overflow, count: overflow)) }
-            } catch {
-                // The failed read or write has been reported where it happened.
-                log("Event reserve write failed; sending online without persistence")
+            if !Self.fitsOnDisk(body) {
+                bodyTooLarge()
                 persisted = false
+            } else {
+                guard Self.validBody(body) else { return nil }
+                if storageBackingOff {
+                    // The failure is reported already; the disk is tried again after the backoff.
+                    log("Event queue storage backing off; sending online without persistence")
+                    persisted = false
+                    retryWrite = true
+                } else {
+                    do { try persistNew(entry, force: false) }
+                    catch {
+                        // The failed read or write has been reported where it happened.
+                        log("Event reserve write failed; sending online without persistence")
+                        persisted = false
+                        retryWrite = true
+                    }
+                }
             }
         }
         processLifetimes[entry.id] = lifetime.processToken
         reserved.insert(entry.id)
         if !persisted { ephemeral.insert(entry.id) }
-        return Reservation(entry: entry, generation: generation, persisted: persisted)
+        return Reservation(entry: entry, generation: generation, persisted: persisted, retryWrite: retryWrite)
     }
+
+    /// Writes `entry` behind the queue's entries, pruning first, with one overflow summary for
+    /// both. One write at most: when the prune's own write of unsaved state fails, the entry is
+    /// not tried on the same failing disk again. Throws when it is not on disk.
+    private func persistNew(_ entry: Entry, force: Bool) throws {
+        let pruned = try prepare(deferOverflow: true, force: force)
+        guard unsaved == nil else { throw StorageBackoff() }
+        let all = entries + [entry]
+        let next = Array(all.suffix(settings().maxEntries))
+        do { try persist(next) }
+        catch { unreportedOverflow += pruned; throw error }
+        let overflow = pruned + all.count - next.count
+        if overflow > 0 { report(.dropped(.overflow, count: overflow)) }
+    }
+
+    /// Row 20: the one more write of an online event that is not on disk, after a send the queue
+    /// would retry. It is tried even while the storage backs off, as every such event gets it.
+    /// Not after a `clear()` during the send (another generation), nor while the queue is off,
+    /// nor for a body that binding the user made too large (S5). True when the entry is in the
+    /// queue now; a refused write is reported once per type as usual.
+    private func writeAgain(_ entry: Entry, generation: UInt64, process: UUID) -> Bool {
+        guard generation == generationToken(), settings().enabled else { return false }
+        guard Self.fitsOnDisk(entry.body) else { bodyTooLarge(); return false }
+        do { try persistNew(entry, force: true) }
+        catch { log("Event could not be written after its online attempt"); return false }
+        guard entries.contains(where: { $0.id == entry.id }) else { return false }
+        processLifetimes[entry.id] = process
+        return true
+    }
+
+    private func bodyTooLarge() {
+        guard !tooLargeReported else { return }
+        tooLargeReported = true
+        report(.bodyTooLarge)
+    }
+
+    /// The body is measured in bytes: UTF-8 JSON, as sent.
+    private static func fitsOnDisk(_ body: Data) -> Bool { body.count <= maxPersistedBodyBytes }
 
     func sendReserved(_ reservation: Reservation, body: Data, identity: EventIdentityLifetime.Snapshot? = nil, sender: Sender? = nil) async -> Delivery? {
         // An online send has no pass: its drop goes out when the send ends, however it ends.
@@ -344,8 +401,9 @@ internal actor OfflineEventQueue {
             if reservation.persisted && !entries.contains(where: { $0.id == id }) { return nil }
         } catch { log("Event identity could not be persisted before send"); scheduleRetry(); return nil }
         reserved.remove(id)
+        let rewrite = !reservation.persisted && reservation.retryWrite ? liveIdentity.processToken : nil
         let outcome = await attempt(entry, generation: reservation.generation, persisted: reservation.persisted,
-            initial: true, sender: sender ?? send, drops: &drops)
+            initial: true, sender: sender ?? send, rewriteProcess: rewrite, drops: &drops)
         scheduleRetry()
         guard let response = outcome.body else { return nil }
         // The live SessionManager lease owns response adoption, as on main.
@@ -377,6 +435,9 @@ internal actor OfflineEventQueue {
         } else {
             value = try identityLifetime.scoped { try resolved(entries[index], proposedBody: body) }
         }
+        // Row 12: a body that binding made too large is sent bound, online or on replay, while
+        // the disk keeps the entry as it was (it fitted when it was written).
+        if value != entries[index], !Self.fitsOnDisk(value.body) { return value }
         if value != entries[index] {
             var next = entries
             next[index] = value
@@ -549,8 +610,13 @@ internal actor OfflineEventQueue {
         var goOn = false
     }
 
+    /// `rewriteProcess` (its process token) is set for an online event not on disk whose write
+    /// failed or waited for the storage backoff: a failure the queue would retry (anything but a
+    /// delivery or a rejection) writes it once more (`writeAgain`), and
+    /// the failure then counts as the online attempt of a queued entry; otherwise it is
+    /// reported as a send outside the queue, so it is reported once either way.
     private func attempt(_ entry: Entry, generation: UInt64, persisted: Bool, initial: Bool, sender: @escaping Sender,
-                         drops: inout DropSummary) async -> AttemptOutcome {
+                         rewriteProcess: UUID? = nil, drops: inout DropSummary) async -> AttemptOutcome {
         guard generation == generationToken(), !Task.isCancelled, flights[entry.id] == nil,
               !persisted || entries.contains(where: { $0.id == entry.id }) else { return AttemptOutcome() }
         // A configuration answer to a send begun before a new key, section or route is stale.
@@ -582,28 +648,45 @@ internal actor OfflineEventQueue {
             if current, persisted, deferred { pause.network() }
             return AttemptOutcome()
         }
-        guard current else { return AttemptOutcome() }
-        if case .failure(let error) = result, let notSent = error as? EventNotSent {
-            // Row 17: nothing went on the wire, so this is no attempt; wait like for the network.
-            // A disk failure behind it is reported once per type (S3, row 20).
-            if Self.isStorageError(notSent.cause) { storageFailureNoticed(.write, notSent.cause) }
-            if persisted, deferred || pause.kind() == nil { pause.network() }
-            return AttemptOutcome()
-        }
-        if persisted, case .failure(let error) = result, error is DamagedEntry {
-            // Not a delivery failure: the stored body cannot be sent. Skip it for good.
-            forget(entry.id)
-            entriesLost(1)
-            return AttemptOutcome()
-        }
         let response: EventDeliveryResponse?
         let failureError: Error?
         switch result {
         case .success(let value): response = value; failureError = nil
         case .failure(let error): response = nil; failureError = error
         }
-        guard let failure = EventDeliveryClassifier.classify(response: response, error: failureError, now: now()) else {
-            if persisted {
+        let notSent = failureError as? EventNotSent
+        let damaged = failureError is DamagedEntry
+        // Classified once; nil for a delivery and for a send that never went on the wire.
+        let failure = notSent != nil ? nil : EventDeliveryClassifier.classify(response: response, error: failureError, now: now())
+        let description = failureDescription(response: response, error: failureError)
+        guard current else {
+            // Cleared (or removed) while on the wire: the answer is ignored. Only a TLS or local
+            // failure, which is about the device, is still reported.
+            if let failure, !damaged { reportDeviceFailure(failure, description: description) }
+            return AttemptOutcome()
+        }
+        // Whether the entry is in the queue now: a refused write may just have been made up for.
+        // The queue would keep it after anything but a delivery or a rejection.
+        var queued = persisted
+        if !queued, let rewriteProcess, !damaged, notSent != nil || (failure.map { $0.kind != .rejected } ?? false),
+           writeAgain(entry, generation: generation, process: rewriteProcess) {
+            queued = true
+        }
+        if let notSent {
+            // Row 17: nothing went on the wire, so this is no attempt; wait like for the network.
+            // A disk failure behind it is reported once per type (S3, row 20).
+            if Self.isStorageError(notSent.cause) { storageFailureNoticed(.write, notSent.cause) }
+            if queued, deferred || pause.kind() == nil { pause.network() }
+            return AttemptOutcome()
+        }
+        if queued, damaged {
+            // Not a delivery failure: the stored body cannot be sent. Skip it for good.
+            forget(entry.id)
+            entriesLost(1)
+            return AttemptOutcome()
+        }
+        guard let failure else {
+            if queued {
                 forget(entry.id)
                 // Only a delivery from the queue restarts the ladders and ends an incident (S10).
                 if deferred { pause.delivered(); reportedIncidents.removeAll() }
@@ -612,10 +695,8 @@ internal actor OfflineEventQueue {
         }
         // A failed attempt alone is never reported: network failures are silent, TLS is one
         // shared warning, a local failure is reported by type, drops go into the summary.
-        let description = failureDescription(response: response, error: failureError)
-        guard persisted else { reportUnqueued(failure, description: description, drops: &drops); return AttemptOutcome() }
-        if failure.tls { report(.tls) }
-        if failure.kind == .local { report(.localFailure(type: description)) }
+        guard queued else { reportUnqueued(failure, description: description, drops: &drops); return AttemptOutcome() }
+        reportDeviceFailure(failure, description: description)
         switch failure.kind {
         case .network:
             // Online callers share one pause: an online network failure only pauses an idle queue,
@@ -657,6 +738,13 @@ internal actor OfflineEventQueue {
         return AttemptOutcome()
     }
 
+    /// The part of a failure that is about the device, reported whatever happens to the entry:
+    /// a TLS failure is the shared `.tls` warning, a local failure is reported by its type.
+    private func reportDeviceFailure(_ failure: EventFailure, description: String) {
+        if failure.tls { report(.tls) }
+        if failure.kind == .local { report(.localFailure(type: description)) }
+    }
+
     /// One `.serverIncident` per incident of `kind`, and only while a pause of that kind runs: a
     /// longer pause of another kind masks it (S11). A delivery from the queue ends the incident.
     private func reportIncident(_ kind: EventQueuePause.Kind, status: Int?, retryAfter: TimeInterval?) {
@@ -695,23 +783,24 @@ internal actor OfflineEventQueue {
         return false
     }
 
-    /// An online send that is not in the queue (queue off, write refused): reported by the
-    /// general rules, without a pause or an attempt count.
+    /// An online send that is not in the queue (queue off, body too large, write refused and not
+    /// made up for): reported by the general rules, without a pause or an attempt count.
     private func reportUnqueued(_ failure: EventFailure, description: String, drops: inout DropSummary) {
         switch failure.kind {
-        case .network:
-            if failure.tls { report(.tls) }
+        case .network, .local:
+            reportDeviceFailure(failure, description: description)
         case .server, .retryAfter:
             report(.serverIncident(status: failure.status, retryAfter: failure.retryAfter))
         case .configuration:
             if ReportOnceFlag.configuration.claim() { report(.configurationRefused(status: failure.status ?? 0)) }
         case .rejected:
             drops.add(.rejected, status: failure.status, error: description)
-        case .local:
-            report(.localFailure(type: description))
         }
     }
 
+    /// Removes a delivered, rejected, damaged or spent entry. A refused removal (row 21) is one
+    /// `.storageFailure(.delete, …)` warning per error type until a write succeeds (a WRITE when
+    /// a rewrite is unsaved too, never both), and the entry is not sent again in this process.
     private func forget(_ id: UUID) {
         terminal.insert(id)
         do { try persist(entries.filter { $0.id != id }, operation: .delete, keepOnFailure: true); terminal.remove(id) }
