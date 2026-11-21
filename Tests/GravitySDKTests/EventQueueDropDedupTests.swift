@@ -32,7 +32,7 @@ final class EventQueueDropDedupTests: XCTestCase {
                     drops.append(message)
                     if let permit = limiter.begin(message: message, stacktrace: "") {
                         delivered.append(message)
-                        limiter.complete(permit, delivered: true)
+                        limiter.complete(permit, outcome: .delivered)
                     }
                 }, send: { _ in .status(503) })
             if reason == "server attempt limit" {
@@ -51,7 +51,7 @@ final class EventQueueDropDedupTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(ids.count, 3)
             XCTAssertEqual(drops.values.count, 3, reason)
             XCTAssertEqual(Set(drops.values), ["event dropped: " + reason])
-            XCTAssertEqual(delivered.values.count, 1, "Different UUIDs must share the successful-report dedup window: \(reason)")
+            XCTAssertEqual(delivered.values.count, 1, "Different UUIDs must share one report type: \(reason)")
             await queue.stop()
         }
     }

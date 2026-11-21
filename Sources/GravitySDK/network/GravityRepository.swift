@@ -11,19 +11,25 @@ internal class GravityRepository {
 
     private static let TAG = "Repository"
 
+    static let defaultErrorEndpoint = URL(string: "https://sdk-sentry.gravityfield.ai/error")!
+
     private init() {
         urlSession = Self.makeURLSession()
-        errorReportLimiter = ErrorReportLimiter()
+        limiter = ErrorReportLimiter()
+        errorEndpoint = Self.defaultErrorEndpoint
         eventSession = Self.makeEventSession(like: urlSession)
         ownsEventSession = true
     }
 
+    /// `errorEndpoint` receives diagnostic reports (tests point it at a loopback server).
     /// `eventSession` carries only `/event`; when nil it is derived from
     /// `urlSession`'s configuration without redirects and owned by this instance.
     internal init(urlSession: URLSession, errorReportLimiter: ErrorReportLimiter = ErrorReportLimiter(),
+                  errorEndpoint: URL = GravityRepository.defaultErrorEndpoint,
                   eventSession: URLSession? = nil) {
         self.urlSession = urlSession
-        self.errorReportLimiter = errorReportLimiter
+        self.limiter = errorReportLimiter
+        self.errorEndpoint = errorEndpoint
         self.eventSession = eventSession ?? Self.makeEventSession(like: urlSession)
         ownsEventSession = eventSession == nil
     }
@@ -63,7 +69,21 @@ internal class GravityRepository {
     /// `/visit`, `/choose`, WRIMP and error reports stay on `urlSession`.
     private let eventSession: URLSession
     private let ownsEventSession: Bool
-    private let errorReportLimiter: ErrorReportLimiter
+    private let errorEndpoint: URL
+    private let limiterLock = NSLock()
+    private var limiter: ErrorReportLimiter
+    /// Read once per report so `begin` and `complete` always meet the same limiter.
+    private var errorReportLimiter: ErrorReportLimiter {
+        limiterLock.lock(); defer { limiterLock.unlock() }
+        return limiter
+    }
+
+    /// Forgets every report type and the minute budget. Report types are remembered for the
+    /// whole process, so tests that count reports on `instance` start from a clean slate.
+    internal func resetErrorReportsForTests() {
+        limiterLock.lock(); defer { limiterLock.unlock() }
+        limiter = ErrorReportLimiter()
+    }
 
     /// Read at every send: the address is a route, never stored with the event.
     internal var eventEndpoint: String { "\(GravitySDK.instance.proxyUrl ?? BASE_URL)\(EVENT)" }
@@ -338,13 +358,20 @@ internal class GravityRepository {
         }
     }
 
+    /// Sends one diagnostic report to sdk-sentry, subject to `ErrorReportLimiter`: one report
+    /// per type per launch, ten attempts per minute. A transport failure, cancellation, 3xx,
+    /// 408, 429 or 5xx frees the type for a later retry; any other 4xx keeps it taken.
     func sendErrorMessage(
         message: String,
-        stacktrace: String
+        stacktrace: String,
+        level: LogMessageLevel = .error,
+        extra: [String: String] = [:]
     ) async {
+        let limiter = errorReportLimiter
         guard !Task.isCancelled,
-              let permit = errorReportLimiter.begin(message: message, stacktrace: stacktrace) else { return }
-        defer { errorReportLimiter.complete(permit, delivered: false) }
+              let permit = limiter.begin(message: message, stacktrace: stacktrace) else { return }
+        var outcome = ReportOutcome.retryable
+        defer { limiter.complete(permit, outcome: outcome) }
         let customerUser = GravitySDK.instance.user
         let cached = sessionManager.cachedUser(customUser: nil)
         // SessionManager owns the current device identity, including reset/restore.
@@ -357,25 +384,32 @@ internal class GravityRepository {
 
         let logMessage = LogMessage(
             message: message,
-            level: .error,
+            level: level,
             sec: sec,
             uid: uid,
             ses: ses,
             sdkVersion: GravitySDKInfo.version,
             platform: deviceUtils.getPlatformVersion(),
-            stacktrace: stacktrace
+            stacktrace: stacktrace,
+            extra: extra
         )
 
         do {
-            let urlString = "https://sdk-sentry.gravityfield.ai/error"
-            guard let url = URL(string: urlString) else {
-                throw NetworkError.invalidURL(urlString)
-            }
-            try await performRequest(url: url, method: "POST", body: logMessage, authorized: false)
-            errorReportLimiter.complete(permit, delivered: true)
+            try await performRequest(url: errorEndpoint, method: "POST", body: logMessage, authorized: false)
+            outcome = .delivered
         } catch {
-            errorReportLimiter.complete(permit, delivered: false)
+            if case NetworkError.httpError(let status, _, _) = error { outcome = Self.reportOutcome(forStatus: status) }
             GravityLogger.e(Self.TAG, "sendErrorMessage failed: \(error)", sendToBack: false)
+        }
+    }
+
+    /// sdk-sentry refuses a 4xx other than 408/429 again on retry, so its type stays taken.
+    static func reportOutcome(forStatus status: Int) -> ReportOutcome {
+        switch status {
+        case 200...299: return .delivered
+        case 408, 429: return .retryable
+        case 400...499: return .final
+        default: return .retryable
         }
     }
 

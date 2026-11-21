@@ -82,6 +82,8 @@ extension SDKSingletonTests {
         let error = NSError(domain: "privacy", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "test stack"])
 
+        // Digits collapse in a report type, so each level reports a distinct word.
+        let names = ["debug", "info", "error", "none"]
         for (index, level) in [LogLevel.debug, .info, .error, .none].enumerated() {
             GravityLogger.configure(level)
             GravitySDK.instance.setUser(userId: "private-custom-user", sessionId: "short-session")
@@ -89,7 +91,7 @@ extension SDKSingletonTests {
                 if level == .error { messages.append(message) }
             }
             let localCount = messages.values.count
-            GravityLogger.e("Privacy", "test error \(index)", error, repository: repository)
+            GravityLogger.e("Privacy", "test error \(names[index])", error, repository: repository)
             #expect(messages.values.count == localCount + (level == .none ? 0 : 1))
             let sent = await PrivacyReportProtocol.waitFor(index + 1)
             try #require(sent.count == index + 1)
@@ -114,7 +116,7 @@ extension SDKSingletonTests {
             #expect(json["sdkType"] as? String == "ios_native")
             if index < 4 {
                 #expect(json["ses"] as? String == "anonymous-session")
-                #expect(json["message"] as? String == "[Privacy] test error \(index)")
+                #expect(json["message"] as? String == "[Privacy] test error \(names[index])")
                 #expect(json["stacktrace"] as? String == "test stack")
             } else {
                 #expect(json["ses"] as? String == "anonymous-session")

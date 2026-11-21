@@ -4,6 +4,13 @@ import Testing
 
 extension SDKSingletonTests {
     struct ErrorReportRateLimitTests {
+        /// Digits collapse to `#` in a report type, so distinct types are spelled in letters.
+        private func distinct(_ prefix: String, _ index: Int) -> String {
+            var value = index, letters = ""
+            repeat { letters.append(Character(UnicodeScalar(97 + value % 26)!)); value /= 26 } while value > 0
+            return "\(prefix)-\(letters)"
+        }
+
         private func withRepository(limiter: ErrorReportLimiter = ErrorReportLimiter(), _ body: (GravityRepository) async throws -> Void) async throws {
             let fixture = TemporarySDKFixture()
             fixture.initialize()
@@ -28,7 +35,7 @@ extension SDKSingletonTests {
             let repository = CompletedReportRepository(urlSession: session,
                 errorReportLimiter: ErrorReportLimiter(now: { clock.value }))
             for index in 0..<12 {
-                GravityLogger.e("Budget", "failure-\(index)", repository: repository)
+                GravityLogger.e("Budget", distinct("failure", index), repository: repository)
             }
             let first = await repository.completed.waitFor(12)
             #expect(first.count == 12)
@@ -41,13 +48,13 @@ extension SDKSingletonTests {
             #expect(RateLimitReportProtocol.requests.values.count == 11)
             clock.advance(61)
             GravityLogger.e("Budget", "identical", repository: repository)
-            let expired = await repository.completed.waitFor(15)
-            #expect(expired.count == 15)
-            #expect(RateLimitReportProtocol.requests.values.count == 12)
+            let sameLaunch = await repository.completed.waitFor(15)
+            #expect(sameLaunch.count == 15)
+            #expect(RateLimitReportProtocol.requests.values.count == 11, "A delivered type is not sent again in the same launch")
             withExtendedLifetime(fixture) {}
         }
 
-        @Test func clockExpiryAllowsIdenticalReportsAgain() async throws {
+        @Test func clockExpiryDoesNotAdmitTheSameTypeAgain() async throws {
             let clock = ReportClock()
             try await withRepository(limiter: ErrorReportLimiter(now: { clock.value })) { repository in
                 await repository.sendErrorMessage(message: "same", stacktrace: "stack")
@@ -56,7 +63,7 @@ extension SDKSingletonTests {
                 #expect(RateLimitReportProtocol.requests.values.count == 1)
                 clock.advance(1.001)
                 await repository.sendErrorMessage(message: "same", stacktrace: "stack")
-                #expect(RateLimitReportProtocol.requests.values.count == 2)
+                #expect(RateLimitReportProtocol.requests.values.count == 1)
             }
         }
 
@@ -64,11 +71,11 @@ extension SDKSingletonTests {
             let clock = ReportClock()
             try await withRepository(limiter: ErrorReportLimiter(now: { clock.value })) { repository in
                 for index in 0..<5 {
-                    await repository.sendErrorMessage(message: "first-\(index)", stacktrace: "")
+                    await repository.sendErrorMessage(message: distinct("first", index), stacktrace: "")
                 }
                 clock.advance(30)
                 for index in 0..<5 {
-                    await repository.sendErrorMessage(message: "second-\(index)", stacktrace: "")
+                    await repository.sendErrorMessage(message: distinct("second", index), stacktrace: "")
                 }
                 clock.advance(29)
                 await repository.sendErrorMessage(message: "rejected", stacktrace: "")
@@ -76,17 +83,21 @@ extension SDKSingletonTests {
                 clock.advance(1)
                 await repository.sendErrorMessage(message: "rejected", stacktrace: "")
                 for index in 0..<5 {
-                    await repository.sendErrorMessage(message: "third-\(index)", stacktrace: "")
+                    await repository.sendErrorMessage(message: distinct("third", index), stacktrace: "")
                 }
                 #expect(RateLimitReportProtocol.requests.values.count == 15)
             }
         }
 
-        @Test func duplicatesDoNotConsumeBudgetAndStackParticipatesInIdentity() async throws {
+        @Test func duplicatesDoNotConsumeBudgetAndStackIsNotPartOfTheType() async throws {
             try await withRepository { repository in
                 for _ in 0..<12 { await repository.sendErrorMessage(message: "same", stacktrace: "stack") }
                 for index in 0..<9 {
                     await repository.sendErrorMessage(message: "same", stacktrace: "stack-\(index)")
+                }
+                #expect(RateLimitReportProtocol.requests.values.count == 1)
+                for index in 0..<9 {
+                    await repository.sendErrorMessage(message: distinct("other", index), stacktrace: "")
                 }
                 #expect(RateLimitReportProtocol.requests.values.count == 10)
             }
@@ -96,7 +107,7 @@ extension SDKSingletonTests {
             try await withRepository { repository in
                 await withTaskGroup(of: Void.self) { group in
                     for index in 0..<100 {
-                        group.addTask { await repository.sendErrorMessage(message: "failure-\(index)", stacktrace: "") }
+                        group.addTask { await repository.sendErrorMessage(message: self.distinct("failure", index), stacktrace: "") }
                     }
                 }
                 #expect(RateLimitReportProtocol.requests.values.count == 10)
@@ -148,7 +159,7 @@ extension SDKSingletonTests {
             }
         }
 
-        @Test func sanitizedMessageAndStackDetermineDuplicateIdentity() async throws {
+        @Test func sanitizedMessageDeterminesTheType() async throws {
             try await withRepository { repository in
                 await repository.sendErrorMessage(message: "GET https://u:ONE@host/p?id=1", stacktrace: "see https://host/stack?token=1")
                 await repository.sendErrorMessage(message: "GET https://v:TWO@host/p?id=2", stacktrace: "see https://host/stack?token=2")
@@ -200,7 +211,7 @@ extension SDKSingletonTests {
         @Test func twelveDistinctReportsSpendOnlyTenSlots() async throws {
             try await withRepository { repository in
                 for index in 0..<12 {
-                    await repository.sendErrorMessage(message: "failure-\(index)", stacktrace: "stack")
+                    await repository.sendErrorMessage(message: distinct("failure", index), stacktrace: "stack")
                 }
                 #expect(RateLimitReportProtocol.requests.values.count == 10)
             }
@@ -226,13 +237,13 @@ extension SDKSingletonTests {
             }
         }
 
-        @Test func messageAndStackBoundariesCannotCollide() async throws {
+        @Test func onlyTheMessageSplitsTypes() async throws {
             try await withRepository { repository in
                 await repository.sendErrorMessage(message: "a", stacktrace: "bc")
                 await repository.sendErrorMessage(message: "ab", stacktrace: "c")
                 await repository.sendErrorMessage(message: "a\0", stacktrace: "b")
                 await repository.sendErrorMessage(message: "a", stacktrace: "\0b")
-                #expect(RateLimitReportProtocol.requests.values.count == 4)
+                #expect(RateLimitReportProtocol.requests.values.count == 3)
             }
         }
 
@@ -319,8 +330,9 @@ private final class ReportClock: @unchecked Sendable {
 /// Observe completion of logger-created tasks without sleeps or production hooks.
 private final class CompletedReportRepository: GravityRepository {
     let completed = TestRequestRecorder<Void>()
-    override func sendErrorMessage(message: String, stacktrace: String) async {
-        await super.sendErrorMessage(message: message, stacktrace: stacktrace)
+    override func sendErrorMessage(message: String, stacktrace: String, level: LogMessageLevel = .error,
+                                   extra: [String: String] = [:]) async {
+        await super.sendErrorMessage(message: message, stacktrace: stacktrace, level: level, extra: extra)
         completed.append(())
     }
 }
