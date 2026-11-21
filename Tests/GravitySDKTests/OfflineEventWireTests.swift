@@ -357,98 +357,70 @@ extension OfflineEventWireTests {
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()
         await sdk.offlineEventQueue.stop()
-        let reporter = GravityRepository(urlSession: URLSession(configuration: .default), errorReportLimiter: ErrorReportLimiter())
-        let queueReportLimiter = ErrorReportLimiter()
-        let reportTag = UUID().uuidString
-        sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: fixture.root.appendingPathComponent("events.json"), apiKey: fixture.apiKey,
-            report: { message in
-                EventQueueDiagnostics.report(message, limiter: queueReportLimiter, send: { safe in
-                    await reporter.sendErrorMessage(message: "\(reportTag): \(safe)", stacktrace: "")
-                })
-            })
-        sdk.setUser(userId: "log-owner", sessionId: "session")
         let server = try RecordingServer()
         try await server.start()
         defer { server.stop() }
-        server.setResponseHandler { _ in .init(json: ["secret": "RESPONSE_SECRET"], status: 503) }
+        let reporter = GravityRepository(urlSession: URLSession(configuration: .ephemeral),
+                                         errorEndpoint: URL(string: server.url + "/error")!)
+        sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: fixture.root.appendingPathComponent("events.json"), apiKey: fixture.apiKey,
+            report: { _ = reporter.reportEventQueue($0) })
+        sdk.setUser(userId: "log-owner", sessionId: "session")
+        server.setResponseHandler { request in
+            request.path == "/error" ? .init(json: [:]) : .init(json: ["secret": "RESPONSE_SECRET"], status: 400)
+        }
         sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        defer { sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: nil) }
         let request = expectation(description: "event request debug log")
         let response = expectation(description: "event failed response debug log")
-        let failure = expectation(description: "event failure local log")
-        let reported = expectation(description: "event failure backend report intercepted locally")
-        let observer = NotificationCenter.default.addObserver(forName: Notification.Name("GravityTestNetworkGuardBlocked"), object: nil, queue: nil) { note in
-            if let message = note.userInfo?["message"] as? String, message.contains(reportTag), message.contains("event failed") {
-                reported.fulfill()
-            }
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
+        let summary = expectation(description: "drop summary local log")
         let level = GravityLogger.logLevel
         GravityLogger.configure(.debug)
         defer { GravityLogger.configure(level); sdk.setLogListener(nil) }
         sdk.setLogListener { level, message in
             if message.contains("REQUEST:") && message.contains("/event") { request.fulfill() }
-            if message.contains("RESPONSE: 503") { response.fulfill() }
-            if level == .error && message.hasPrefix("[EventQueue] event failed") { failure.fulfill() }
+            if message.contains("RESPONSE: 400") { response.fulfill() }
+            if message.hasPrefix("[EventQueue] Event queue dropped entries: HTTP 400") { summary.fulfill() }
             XCTAssertFalse(message.contains("RESPONSE_SECRET"))
             XCTAssertFalse(message.contains("Bearer test"))
+            XCTAssertFalse(message.contains("queued"))
         }
         _ = try await sdk.triggerEventNoShow(events: [CustomEvent(type: "log", name: "log")], pageContext: page)
-        await fulfillment(of: [request, response, failure, reported], timeout: 1)
+        await fulfillment(of: [request, response, summary], timeout: 2)
+        let reports = await server.waitFor(2).filter { $0.path == "/error" }
+        XCTAssertEqual(reports.count, 1)
+        XCTAssertEqual(reports.first?.body["message"] as? String, "[EventQueue] Event queue dropped entries: HTTP 400")
+        let raw = String(decoding: reports.first?.rawBody ?? Data(), as: UTF8.self)
+        XCTAssertFalse(raw.contains("RESPONSE_SECRET"))
+        XCTAssertEqual(reports.first?.body["extra"] as? [String: String], ["count": "1", "error": "HTTP 400", "errors": "HTTP 400"])
         await sdk.offlineEventQueue.stop()
     }
 }
 
 
 extension OfflineEventWireTests {
-    func testRepeatedTransportFailureProducesOneDeduplicatedBackendReport() async throws {
+    func testRepeatedTransportFailureIsNotReported() async throws {
+        // Network failures are not reported at all, however often they repeat.
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()
         await sdk.offlineEventQueue.stop()
-        let reporter = GravityRepository(urlSession: URLSession(configuration: .default), errorReportLimiter: ErrorReportLimiter())
-        let limiter = ErrorReportLimiter()
-        let tag = UUID().uuidString
-        let sends = expectation(description: "both report attempts finish")
-        sends.expectedFulfillmentCount = 2
-        let firstReport = expectation(description: "first network failure is reported")
-        let duplicate = expectation(description: "same network failure is deduplicated")
-        duplicate.isInverted = true
-        let count = NetworkReportCounter()
-        let observer = NotificationCenter.default.addObserver(forName: Notification.Name("GravityTestNetworkGuardBlocked"), object: nil, queue: nil) { note in
-            if (note.userInfo?["message"] as? String)?.contains(tag) == true {
-                if count.increment() == 1 { firstReport.fulfill() } else { duplicate.fulfill() }
-            }
-        }
-        defer { NotificationCenter.default.removeObserver(observer) }
+        let reports = QueueReportSink()
         sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: fixture.root.appendingPathComponent("events.json"), apiKey: fixture.apiKey,
-            report: { message in
-                EventQueueDiagnostics.report(message, limiter: limiter, send: { safe in
-                    await reporter.sendErrorMessage(message: "\(tag): \(safe)", stacktrace: "")
-                    sends.fulfill()
-                })
-            })
+            report: reports.add)
         sdk.setUser(userId: "network-owner", sessionId: "network-session")
         let server = try RecordingServer()
         try await server.start()
         defer { server.stop() }
         server.setResponseHandler { _ in .init(json: [:], disconnect: true) }
         sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        defer { sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: nil) }
         _ = try await sdk.triggerEventNoShow(events: [CustomEvent(type: "network", name: "network")], pageContext: page)
-        // Await the first report so the real reporter's delivered fingerprint is set.
-        let firstDone = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in count.value == 1 }, object: nil)
-        await fulfillment(of: [firstReport, firstDone], timeout: 2)
         await sdk.flushQueue()
-        await fulfillment(of: [sends], timeout: 2)
-        await fulfillment(of: [duplicate], timeout: 0.1)
-        XCTAssertEqual(count.value, 1)
+        await sdk.flushQueue()
+        let sends = server.recorded.filter { $0.path == "/event" }.count
+        XCTAssertEqual(sends, 3, "the online attempt and one attempt per flush")
+        XCTAssertEqual(reports.reports, [])
         await sdk.offlineEventQueue.stop()
     }
-}
-
-private final class NetworkReportCounter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored = 0
-    func increment() -> Int { lock.lock(); defer { lock.unlock() }; stored += 1; return stored }
-    var value: Int { lock.lock(); defer { lock.unlock() }; return stored }
 }
 
 extension OfflineEventWireTests {

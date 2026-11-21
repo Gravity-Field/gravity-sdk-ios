@@ -27,7 +27,7 @@ internal enum EventQueueRegistry {
     }
 
     static func makeQueue(fileURL: URL, apiKey: String,
-                          report: @escaping @Sendable (String) -> Void = { _ = EventQueueDiagnostics.report($0) }) -> OfflineEventQueue {
+                          report: @escaping @Sendable (QueueReport) -> Void = { _ = GravityRepository.instance.reportEventQueue($0) }) -> OfflineEventQueue {
         let holder = WeakEventQueue()
         let marker = fileURL.deletingLastPathComponent().appendingPathComponent("identity-lifetime.json")
         lock.lock()

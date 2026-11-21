@@ -64,3 +64,13 @@ extension EventDeliveryResponse {
 func eventBody(_ name: String = "e") -> Data {
     Data(#"{"sec":"s","device":{},"data":[{"name":"\#(name)"}],"user":{"uid":"u1","ses":"s1"},"ctx":{},"options":{}}"#.utf8)
 }
+
+/// Collects the queue's reports in order.
+final class QueueReportSink: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [QueueReport] = []
+    var add: @Sendable (QueueReport) -> Void {
+        { [self] report in lock.lock(); stored.append(report); lock.unlock() }
+    }
+    var reports: [QueueReport] { lock.lock(); defer { lock.unlock() }; return stored }
+}

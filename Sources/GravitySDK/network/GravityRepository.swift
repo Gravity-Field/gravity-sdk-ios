@@ -414,6 +414,24 @@ internal class GravityRepository {
         }
     }
 
+    /// Logs and sends one event queue report. The type is `[EventQueue] <message>` (a TLS failure
+    /// shares `[Network.tls]` with every other request), and a status in the message counts as
+    /// its class, so a report is one type per launch however many entries or which status it
+    /// covers. No address, body or error text is attached. Returns the background send.
+    @discardableResult
+    func reportEventQueue(_ report: QueueReport) -> Task<Void, Never>? {
+        let diagnostic = report.diagnostic
+        let extra = diagnostic.extra
+        let local = extra.isEmpty ? diagnostic.text
+            : diagnostic.text + " " + extra.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", ")
+        if diagnostic.level == .error { GravityLogger.e(diagnostic.prefix, local, sendToBack: false) }
+        else { GravityLogger.w(diagnostic.prefix, local, sendToBack: false) }
+        let message = diagnostic.message
+        let level = diagnostic.level
+        let values = extra
+        return Task { await self.sendErrorMessage(message: message, stacktrace: "", level: level, extra: values) }
+    }
+
     /// sdk-sentry refuses a 4xx other than 408/429 again on retry, so its type stays taken.
     static func reportOutcome(forStatus status: Int) -> ReportOutcome {
         switch status {

@@ -529,13 +529,6 @@ extension OfflineEventQueueTests {
     }
 }
 
-private final class QueueReports: @unchecked Sendable {
-    private let lock = NSLock()
-    private var stored: [String] = []
-    func add(_ value: String) { lock.lock(); defer { lock.unlock() }; stored.append(value) }
-    var messages: [String] { lock.lock(); defer { lock.unlock() }; return stored }
-}
-
 extension OfflineEventQueueTests {
     func testStorageAndDroppedEntryDiagnostics() async throws {
         let root = root()
@@ -543,35 +536,34 @@ extension OfflineEventQueueTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let file = root.appendingPathComponent("events.json")
         try Data("corrupt bytes must not enter diagnostics".utf8).write(to: file)
-        let reports = QueueReports()
+        let reports = QueueReportSink()
         let clock = QueueClock()
         let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 1, maxAge: 10) },
-            now: { clock.now }, report: { reports.add($0) }, send: { try await sender.send($0) })
+            now: { clock.now }, report: reports.add, send: { try await sender.send($0) })
         _ = await queue.submit(body: body, generation: queue.generationToken())
         _ = await queue.submit(body: body, generation: queue.generationToken())
         clock.advance(11)
         _ = await queue.pendingCount()
-        XCTAssertEqual(reports.messages.filter { $0.contains("corrupt_store") }.count, 1)
-        XCTAssertEqual(reports.messages.filter { $0.contains("dropped: overflow") }.count, 1)
-        XCTAssertEqual(reports.messages.filter { $0.contains("dropped: expired") }.count, 1)
-        XCTAssertFalse(reports.messages.contains { $0.contains("corrupt bytes") })
+        XCTAssertEqual(reports.reports, [.unreadable(lost: 1, futureVersion: 0), .dropped(.overflow, count: 1),
+                                         .dropped(.expired, count: 1)])
         _ = await queue.submit(body: body, generation: queue.generationToken())
         for _ in 0..<5 { await queue.flush() }
-        XCTAssertEqual(reports.messages.filter { $0.contains("server attempt limit") }.count, 1)
+        XCTAssertEqual(reports.reports.last, .dropped(.retryBudget, count: 1, errors: ["HTTP 503"]))
         await sender.setFallback(.success(.status(400)))
         _ = await queue.submit(body: body, generation: queue.generationToken())
-        XCTAssertTrue(reports.messages.contains { $0.contains("event failed (rejected)") })
+        XCTAssertEqual(reports.reports.last, .dropped(.rejected, count: 1, status: 400, errors: ["HTTP 400"]))
+        XCTAssertEqual(reports.reports.count, 5, "failed attempts themselves are not reported")
         await queue.stop()
 
-        let failed = QueueReports()
+        let failed = QueueReportSink()
         let refused = OfflineEventQueue(fileURL: root.appendingPathComponent("refused.json"),
-            report: { failed.add($0) }, write: { _, _ in throw OfflineQueueError.storageUnavailable }, send: { _ in .status(200) })
+            report: failed.add, write: { _, _ in throw OfflineQueueError.storageUnavailable }, send: { _ in .status(200) })
         let response = await refused.submit(body: body, generation: refused.generationToken())
         XCTAssertNotNil(response)
         let pending = await refused.pendingCount()
         XCTAssertEqual(pending, 0)
-        XCTAssertEqual(failed.messages.filter { $0.contains("storage failure: reserve") }.count, 1)
+        XCTAssertEqual(failed.reports, [.storageFailure(.write, type: "OfflineQueueError")])
         await refused.stop()
     }
 }
@@ -690,15 +682,16 @@ extension OfflineEventQueueTests {
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
         XCTAssertThrowsError(try Data(contentsOf: file), "fixture must deny file reads")
-        let reports = QueueReports()
+        let reports = QueueReportSink()
         let sender = ScriptedSender(fallback: .success(.status(503)))
         await sender.setFallback(.success(.ok()))
-        let queue = OfflineEventQueue(fileURL: file, report: { reports.add($0) }, send: { try await sender.send($0) })
+        let queue = OfflineEventQueue(fileURL: file, report: reports.add, send: { try await sender.send($0) })
         let response = await queue.submit(body: body, generation: queue.generationToken())
         XCTAssertNotNil(response, "the new event still sends online")
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         XCTAssertEqual(try Data(contentsOf: file), original, "IO failure must never reset intact data")
-        XCTAssertFalse(reports.messages.contains { $0.contains("corrupt_store") })
+        XCTAssertEqual(reports.reports, [.storageFailure(.write, type: "CocoaError")],
+                       "a read failure is reported once, and an unreadable file is not a damaged one")
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 1, "reading retries after access returns")
         await queue.flush()
@@ -722,23 +715,19 @@ extension OfflineEventQueueTests {
         await queue.stop()
     }
 
-    func testNetworkDiagnosticIsStableAndContainsOnlyCodeAndSanitizedEndpoint() async throws {
+    func testQueuedNetworkFailureIsNotReported() async throws {
+        // A queued network failure is not reported at all, so nothing of its address or of
+        // the volatile URLError text can reach a report.
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
-        let reports = QueueReports()
-        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), report: { reports.add($0) }, send: { entry in
+        let reports = QueueReportSink()
+        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), report: reports.add, send: { entry in
             throw URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLStringErrorKey: "http://localhost/event?token=SECRET",
                 "volatile": "LocalDataTask <\(UUID())> 0x\(UUID())"])
         })
         _ = await queue.submit(body: body, generation: queue.generationToken())
         await queue.flush()
-        let failures = reports.messages.filter { $0.contains("event failed") }
-        XCTAssertEqual(failures.count, 2)
-        let texts = failures.map { String($0.drop(while: { $0 != ":" }).dropFirst()) }
-        XCTAssertEqual(texts[0], texts[1], "same failure must yield the same diagnostic text")
-        XCTAssertTrue(texts[0].contains("POST http://localhost/event -> URLError(-1004)"))
-        XCTAssertFalse(texts[0].contains("LocalDataTask"))
-        XCTAssertFalse(texts[0].contains("SECRET"))
+        XCTAssertEqual(reports.reports, [])
         await queue.stop()
     }
 }
