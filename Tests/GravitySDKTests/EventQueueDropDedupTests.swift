@@ -18,7 +18,7 @@ final class EventQueueDropDedupTests: XCTestCase {
             var ids = Set<UUID>()
             if reason == "server attempt limit" {
                 let entries = (0..<3).map { _ -> OfflineEventQueue.Entry in
-                    var entry = OfflineEventQueue.Entry(id: UUID(), createdAt: initial, endpoint: "http://localhost/event", body: body)
+                    var entry = OfflineEventQueue.Entry(id: UUID(), createdAt: initial, body: body)
                     entry.serverAttempts = 4
                     ids.insert(entry.id)
                     return entry
@@ -34,12 +34,12 @@ final class EventQueueDropDedupTests: XCTestCase {
                         delivered.append(message)
                         limiter.complete(permit, delivered: true)
                     }
-                }, send: { _ in throw NetworkError.httpError(statusCode: 503) })
+                }, send: { _ in .status(503) })
             if reason == "server attempt limit" {
                 await queue.flush()
             } else {
                 for _ in 0..<(reason == "overflow" ? 4 : 3) {
-                    let entry = await queue.reserve(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+                    let entry = await queue.reserve(body: body, generation: queue.generationToken())
                     ids.insert(try XCTUnwrap(entry).entry.id)
                 }
                 if reason == "expired or overflow" {

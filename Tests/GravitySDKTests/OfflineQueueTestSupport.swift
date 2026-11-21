@@ -1,0 +1,66 @@
+import Foundation
+@testable import GravitySDK
+
+/// Wall and monotonic test clocks that always advance together.
+final class TestClocks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var wallValue = Date(timeIntervalSince1970: 1_794_960_000) // 2026-11-18T00:00Z
+    private var monoValue: TimeInterval = 1_000
+
+    var wall: Date {
+        get { lock.lock(); defer { lock.unlock() }; return wallValue }
+        set { lock.lock(); defer { lock.unlock() }; wallValue = newValue }
+    }
+
+    var mono: TimeInterval {
+        get { lock.lock(); defer { lock.unlock() }; return monoValue }
+        set { lock.lock(); defer { lock.unlock() }; monoValue = newValue }
+    }
+
+    func advance(_ seconds: TimeInterval) {
+        lock.lock(); defer { lock.unlock() }
+        wallValue.addTimeInterval(seconds)
+        monoValue += seconds
+    }
+}
+
+/// Answers queue sends from a script, then from `fallback`, recording every entry sent.
+actor ScriptedSender {
+    private(set) var sent: [OfflineEventQueue.Entry] = []
+    private var script: [Result<EventDeliveryResponse, Error>]
+    private var fallback: Result<EventDeliveryResponse, Error>
+
+    init(_ script: [Result<EventDeliveryResponse, Error>] = [],
+         fallback: Result<EventDeliveryResponse, Error> = .success(.ok())) {
+        self.script = script
+        self.fallback = fallback
+    }
+
+    func push(_ result: Result<EventDeliveryResponse, Error>) { script.append(result) }
+
+    /// Replaces the answer used once the script is exhausted.
+    func setFallback(_ result: Result<EventDeliveryResponse, Error>) { fallback = result }
+
+    func send(_ entry: OfflineEventQueue.Entry) throws -> EventDeliveryResponse {
+        sent.append(entry)
+        let result = script.isEmpty ? fallback : script.removeFirst()
+        return try result.get()
+    }
+
+    var count: Int { sent.count }
+    var bodies: [Data] { sent.map(\.body) }
+}
+
+extension EventDeliveryResponse {
+    static func ok(_ body: String = #"{"campaigns":[]}"#) -> EventDeliveryResponse {
+        EventDeliveryResponse(status: 200, body: Data(body.utf8), contentType: "application/json")
+    }
+
+    static func status(_ code: Int, retryAfter: String? = nil, body: String = "") -> EventDeliveryResponse {
+        EventDeliveryResponse(status: code, body: Data(body.utf8), retryAfter: [retryAfter].compactMap { $0 })
+    }
+}
+
+func eventBody(_ name: String = "e") -> Data {
+    Data(#"{"sec":"s","device":{},"data":[{"name":"\#(name)"}],"user":{"uid":"u1","ses":"s1"},"ctx":{},"options":{}}"#.utf8)
+}

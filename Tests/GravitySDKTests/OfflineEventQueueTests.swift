@@ -1,18 +1,6 @@
 import XCTest
 @testable import GravitySDK
 
-private actor QueueSender {
-    var bodies: [Data] = []
-    var status = 503
-    func setStatus(_ value: Int) { status = value }
-    func send(_ entry: OfflineEventQueue.Entry) throws -> Data {
-        bodies.append(entry.body)
-        if !(200...299).contains(status) { throw NetworkError.httpError(statusCode: status) }
-        return Data(#"{"campaigns":[]}"#.utf8)
-    }
-    var count: Int { bodies.count }
-}
-
 final class OfflineEventQueueTests: XCTestCase {
     private func root() -> URL { FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString) }
     private let body = Data(#"{"user":{"custom":"A"},"data":[{"eventTime":"original"}]}"#.utf8)
@@ -21,19 +9,19 @@ final class OfflineEventQueueTests: XCTestCase {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("events.json")
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: file, send: { entry in
             let stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
             XCTAssertTrue(stored.contains { $0.id == entry.id && $0.body == entry.body })
             return try await sender.send(entry)
         })
         let token = queue.generationToken()
-        let response = await queue.submit(body: body, endpoint: "http://localhost/event", generation: token)
+        let response = await queue.submit(body: body, generation: token)
         XCTAssertNil(response)
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 1)
         await queue.stop()
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         let restored = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
         await restored.flush()
         let count = await sender.count
@@ -48,13 +36,13 @@ final class OfflineEventQueueTests: XCTestCase {
     func testClearInvalidatesPendingGenerationAndRetry() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { try await sender.send($0) })
         let token = queue.generationToken()
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: token)
+        _ = await queue.submit(body: body, generation: token)
         try await queue.clear()
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: token)
-        await sender.setStatus(200)
+        _ = await queue.submit(body: body, generation: token)
+        await sender.setFallback(.success(.ok()))
         await queue.flush()
         let count = await sender.count
         let pending = await queue.pendingCount()
@@ -67,9 +55,9 @@ final class OfflineEventQueueTests: XCTestCase {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         try Data("not a directory".utf8).write(to: root)
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         let count = await sender.count
         XCTAssertEqual(count, 1)
         let pending = await queue.pendingCount()
@@ -81,13 +69,13 @@ final class OfflineEventQueueTests: XCTestCase {
         for status in [408, 429, 500, 503, 400, 401, 404] {
             let root = root()
             defer { try? FileManager.default.removeItem(at: root) }
-            let sender = QueueSender()
-            await sender.setStatus(status)
+            let sender = ScriptedSender(fallback: .success(.status(503)))
+            await sender.setFallback(.success(.status(status)))
             let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { try await sender.send($0) })
-            _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+            _ = await queue.submit(body: body, generation: queue.generationToken())
             let pending = await queue.pendingCount()
             XCTAssertEqual(pending, [408, 429, 500, 503].contains(status) ? 1 : 0, "status \(status)")
-            await sender.setStatus(200)
+            await sender.setFallback(.success(.ok()))
             await queue.flush()
             let remaining = await queue.pendingCount()
             XCTAssertEqual(remaining, 0)
@@ -109,13 +97,13 @@ private actor HeldRetrySender {
     private var calls = 0
     private(set) var actualSends = 0
     init(_ started: XCTestExpectation) { self.started = started }
-    func send(_ entry: OfflineEventQueue.Entry) async throws -> Data {
+    func send(_ entry: OfflineEventQueue.Entry) async throws -> EventDeliveryResponse {
         calls += 1
-        if calls == 1 { actualSends += 1; throw NetworkError.httpError(statusCode: 503) }
+        if calls == 1 { actualSends += 1; return .status(503) }
         await withCheckedContinuation { continuation in waiting = continuation; started.fulfill() }
         try Task.checkCancellation()
         actualSends += 1
-        return Data(#"{"campaigns":[]}"#.utf8)
+        return .ok()
     }
     func release() { waiting?.resume(); waiting = nil }
 }
@@ -126,15 +114,15 @@ extension OfflineEventQueueTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("events.json")
         let clock = QueueClock()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 2, maxAge: 10) },
             now: { clock.now }, send: { try await sender.send($0) })
         let bodies = ["one", "two", "three"].map { Data("{\"id\":\"\($0)\"}".utf8) }
-        for body in bodies { _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken()) }
+        for body in bodies { _ = await queue.submit(body: body, generation: queue.generationToken()) }
         let stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
         XCTAssertEqual(stored.map(\.body), Array(bodies.suffix(2)))
         clock.advance(11)
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         await queue.flush()
         let count = await sender.count
         let pending = await queue.pendingCount()
@@ -150,7 +138,7 @@ extension OfflineEventQueueTests {
         let started = expectation(description: "retry preparation entered")
         let sender = HeldRetrySender(started)
         let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         let retry = Task { await queue.flush() }
         await fulfillment(of: [started], timeout: 2)
         try await queue.clear()
@@ -158,7 +146,7 @@ extension OfflineEventQueueTests {
         await retry.value
         let sends = await sender.actualSends
         XCTAssertEqual(sends, 1)
-        let restored = OfflineEventQueue(fileURL: file, send: { _ in XCTFail("cleared entry sent after restart"); return Data() })
+        let restored = OfflineEventQueue(fileURL: file, send: { _ in XCTFail("cleared entry sent after restart"); return .status(200) })
         await restored.flush()
         let count = await restored.pendingCount()
         XCTAssertEqual(count, 0)
@@ -170,14 +158,14 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let config = OfflineQueueConfiguration()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), settings: { config.value },
             send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         config.value = OfflineQueueSettings(enabled: false)
         await queue.flush()
-        await sender.setStatus(200)
-        _ = await queue.submit(body: Data("new".utf8), endpoint: "http://localhost/event", generation: queue.generationToken())
+        await sender.setFallback(.success(.ok()))
+        _ = await queue.submit(body: Data("new".utf8), generation: queue.generationToken())
         let pending = await queue.pendingCount()
         let before = await sender.count
         XCTAssertEqual(pending, 1)
@@ -196,14 +184,14 @@ extension OfflineEventQueueTests {
         let file = root.appendingPathComponent("events.json")
         let corrupt = Data("broken".utf8)
         try corrupt.write(to: file)
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         let count = await sender.count
         XCTAssertEqual(count, 1)
         XCTAssertNotEqual(try Data(contentsOf: file), corrupt)
-        await sender.setStatus(200)
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        await sender.setFallback(.success(.ok()))
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         let recovered = await sender.count
         XCTAssertEqual(recovered, 2)
         await queue.stop()
@@ -212,7 +200,7 @@ extension OfflineEventQueueTests {
     func testServerBackoffSurvivesStartupAndTimerIsBounded() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let clock = QueueClock()
         let armed = expectation(description: "backoff timer armed")
         armed.assertForOverFulfill = false
@@ -222,12 +210,12 @@ extension OfflineEventQueueTests {
                 armed.fulfill()
                 try await Task.sleep(nanoseconds: UInt64.max)
             }, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         await queue.start()
         await fulfillment(of: [armed], timeout: 2)
         let before = await sender.count
         XCTAssertEqual(before, 1)
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         await queue.flush()
         let after = await sender.count
         XCTAssertEqual(after, 2)
@@ -254,15 +242,15 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let fault = QueueWriteFault()
-        let sender = QueueSender()
-        await sender.setStatus(200)
+        let sender = ScriptedSender(fallback: .success(.status(503)))
+        await sender.setFallback(.success(.ok()))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"),
             write: { try fault.write($0, to: $1) }, send: { entry in
                 let response = try await sender.send(entry)
                 fault.fails = true
                 return response
             })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         await queue.flush()
         let count = await sender.count
         XCTAssertEqual(count, 1)
@@ -281,10 +269,10 @@ extension OfflineEventQueueTests {
         let config = OfflineQueueConfiguration()
         config.value = OfflineQueueSettings(maxAge: 10)
         let clock = QueueClock()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), settings: { config.value },
             now: { clock.now }, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         config.value = OfflineQueueSettings(enabled: false, maxAge: 10)
         clock.advance(11)
         let disabled = await queue.pendingCount()
@@ -306,10 +294,10 @@ extension OfflineEventQueueTests {
         let marker = root.appendingPathComponent("identity-lifetime.json")
         let lifetime = EventIdentityLifetime(fileURL: marker, write: { try fault.write($0, to: $1) })
         let file = root.appendingPathComponent("events.json")
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: file, identityLifetime: lifetime, send: { try await sender.send($0) })
         let anonymous = Data(#"{"user":{},"data":[{"eventTime":"original"}]}"#.utf8)
-        _ = await queue.submit(body: anonymous, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: anonymous, generation: queue.generationToken())
         fault.fails = true
         try lifetime.end()
         XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
@@ -326,7 +314,7 @@ extension OfflineEventQueueTests {
         let resolved = try await restored.resolveBody(id: entry.id, body: proposed, generation: restored.generationToken())
         XCTAssertEqual(resolved?.body, proposed)
         XCTAssertNotEqual(resolved?.finalAnonymous, true)
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         await restored.flush()
         let bodies = await sender.bodies
         XCTAssertEqual(bodies, [anonymous, proposed])
@@ -338,7 +326,7 @@ extension OfflineEventQueueTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { _ in throw URLError(.notConnectedToInternet) })
         let anonymous = Data(#"{"user":{},"data":[]}"#.utf8)
-        let reservation = await queue.reserve(body: anonymous, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let reservation = await queue.reserve(body: anonymous, generation: queue.generationToken())
         let held = try XCTUnwrap(reservation)
         let known = Data(#"{"user":{"uid":"original"},"data":[]}"#.utf8)
         let first = try await queue.resolveBody(id: held.entry.id, body: known, generation: queue.generationToken())
@@ -357,17 +345,17 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let fault = QueueWriteFault()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"),
             write: { try fault.write($0, to: $1) }, send: { try await sender.send($0) })
         let beforeClear = queue.generationToken()
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: beforeClear)
+        _ = await queue.submit(body: body, generation: beforeClear)
         fault.fails = true
         do { try await queue.clear(); XCTFail("clear must surface a refused storage write") }
         catch { XCTAssertTrue(error is OfflineQueueError) }
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         await queue.flush()
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: beforeClear)
+        _ = await queue.submit(body: body, generation: beforeClear)
         let count = await sender.count
         XCTAssertEqual(count, 1)
         fault.fails = false
@@ -382,13 +370,13 @@ extension OfflineEventQueueTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let config = OfflineQueueConfiguration()
         config.value = OfflineQueueSettings(enabled: false)
-        let sender = QueueSender()
-        await sender.setStatus(200)
+        let sender = ScriptedSender(fallback: .success(.status(503)))
+        await sender.setFallback(.success(.ok()))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), settings: { config.value }, send: { try await sender.send($0) })
-        let value = await queue.reserve(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let value = await queue.reserve(body: body, generation: queue.generationToken())
         let direct = try XCTUnwrap(value)
         config.value = OfflineQueueSettings()
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         let response = await queue.sendReserved(direct, body: body)
         XCTAssertNotNil(response)
         let count = await sender.count
@@ -403,10 +391,10 @@ extension OfflineEventQueueTests {
             let root = root()
             defer { try? FileManager.default.removeItem(at: root) }
             let file = root.appendingPathComponent("events.json")
-            let sender = QueueSender()
-            await sender.setStatus(status)
+            let sender = ScriptedSender(fallback: .success(.status(503)))
+            await sender.setFallback(.success(.status(status)))
             let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-            _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+            _ = await queue.submit(body: body, generation: queue.generationToken())
             for _ in 0..<3 { await queue.flush() }
             let beforeRestart = await queue.pendingCount()
             XCTAssertEqual(beforeRestart, 1, "online failure is excluded: \(status)")
@@ -431,14 +419,13 @@ extension OfflineEventQueueTests {
         let file = root.appendingPathComponent("events.json")
         let sender = MixedFailureSender()
         let queue = OfflineEventQueue(fileURL: file, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         // Four counted server failures, then six network failures; neither
         // exhausting nor resetting the server budget is permitted.
         for _ in 0..<10 { await queue.flush() }
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 1)
-        let held = await queue.reserve(body: Data(#"{"user":{"custom":"B"},"data":[]}"#.utf8),
-            endpoint: "http://localhost/event", generation: queue.generationToken())
+        let held = await queue.reserve(body: Data(#"{"user":{"custom":"B"},"data":[]}"#.utf8), generation: queue.generationToken())
         let next = try XCTUnwrap(held)
         await queue.release(next)
         await queue.flush()
@@ -455,15 +442,15 @@ extension OfflineEventQueueTests {
 private actor MixedFailureSender {
     private(set) var aSends = 0
     private(set) var bSends = 0
-    func send(_ entry: OfflineEventQueue.Entry) throws -> Data {
+    func send(_ entry: OfflineEventQueue.Entry) throws -> EventDeliveryResponse {
         let body = try JSONSerialization.jsonObject(with: entry.body) as? [String: Any]
         if (body?["user"] as? [String: String])?["custom"] == "B" {
             bSends += 1
-            return Data()
+            return .status(200)
         }
         aSends += 1
         if (6...11).contains(aSends) { throw URLError(.notConnectedToInternet) }
-        throw NetworkError.httpError(statusCode: 503)
+        return .status(503)
     }
 }
 
@@ -473,8 +460,8 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"),
-            settings: { OfflineQueueSettings(maxAge: 0) }, send: { _ in Data() })
-        let result = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+            settings: { OfflineQueueSettings(maxAge: 0) }, send: { _ in .status(200) })
+        let result = await queue.submit(body: body, generation: queue.generationToken())
         XCTAssertNotNil(result)
         let count = await queue.pendingCount()
         XCTAssertEqual(count, 0)
@@ -487,7 +474,7 @@ extension OfflineEventQueueTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let file = root.appendingPathComponent("events.json")
         let clock = QueueClock()
-        var old = OfflineEventQueue.Entry(id: UUID(), createdAt: clock.now, endpoint: "http://localhost/event", body: body)
+        var old = OfflineEventQueue.Entry(id: UUID(), createdAt: clock.now, body: body)
         old.retryAt = clock.now.addingTimeInterval(900)
         try JSONEncoder().encode([old]).write(to: file)
         let long = expectation(description: "long timer")
@@ -498,10 +485,10 @@ extension OfflineEventQueueTests {
             if nanos == 900_000_000_000 { long.fulfill() }
             if nanos == 5_000_000_000 { short.fulfill() }
             try await Task.sleep(nanoseconds: UInt64.max)
-        }, send: { _ in throw NetworkError.httpError(statusCode: 503) })
+        }, send: { _ in .status(503) })
         await queue.start()
         await fulfillment(of: [long], timeout: 2)
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         await fulfillment(of: [short], timeout: 2)
         await queue.stop()
     }
@@ -520,10 +507,10 @@ extension OfflineEventQueueTests {
             write: { data, file in
                 if fault.fails { entered.fulfill(); released.wait() }
                 try data.write(to: file, options: .atomic)
-            }, send: { _ in Data() })
+            }, send: { _ in .status(200) })
         sdk.offlineEventQueue = queue
         let anonymous = Data(#"{"user":{},"data":[]}"#.utf8)
-        let held = await queue.reserve(body: anonymous, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let held = await queue.reserve(body: anonymous, generation: queue.generationToken())
         let entry = try XCTUnwrap(held?.entry)
         fault.fails = true
         let binding = Task { try await queue.resolveBody(id: entry.id,
@@ -558,29 +545,29 @@ extension OfflineEventQueueTests {
         try Data("corrupt bytes must not enter diagnostics".utf8).write(to: file)
         let reports = QueueReports()
         let clock = QueueClock()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = OfflineEventQueue(fileURL: file, settings: { OfflineQueueSettings(maxEntries: 1, maxAge: 10) },
             now: { clock.now }, report: { reports.add($0) }, send: { try await sender.send($0) })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         clock.advance(11)
         _ = await queue.pendingCount()
         XCTAssertEqual(reports.messages.filter { $0.contains("corrupt_store") }.count, 1)
         XCTAssertEqual(reports.messages.filter { $0.contains("dropped: overflow") }.count, 1)
         XCTAssertEqual(reports.messages.filter { $0.contains("dropped: expired") }.count, 1)
         XCTAssertFalse(reports.messages.contains { $0.contains("corrupt bytes") })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         for _ in 0..<5 { await queue.flush() }
         XCTAssertEqual(reports.messages.filter { $0.contains("server attempt limit") }.count, 1)
-        await sender.setStatus(400)
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        await sender.setFallback(.success(.status(400)))
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         XCTAssertTrue(reports.messages.contains { $0.contains("event failed (rejected)") })
         await queue.stop()
 
         let failed = QueueReports()
         let refused = OfflineEventQueue(fileURL: root.appendingPathComponent("refused.json"),
-            report: { failed.add($0) }, write: { _, _ in throw OfflineQueueError.storageUnavailable }, send: { _ in Data() })
-        let response = await refused.submit(body: body, endpoint: "http://localhost/event", generation: refused.generationToken())
+            report: { failed.add($0) }, write: { _, _ in throw OfflineQueueError.storageUnavailable }, send: { _ in .status(200) })
+        let response = await refused.submit(body: body, generation: refused.generationToken())
         XCTAssertNotNil(response)
         let pending = await refused.pendingCount()
         XCTAssertEqual(pending, 0)
@@ -622,12 +609,12 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let clock = QueueClock()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let file = root.appendingPathComponent("events.json")
         let queue = OfflineEventQueue(fileURL: file, now: { clock.now }, jitter: { 0.5 },
             retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, send: { try await sender.send($0) })
         for _ in 0..<50 {
-            let held = await queue.reserve(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+            let held = await queue.reserve(body: body, generation: queue.generationToken())
             await queue.release(try XCTUnwrap(held))
         }
         await queue.start()
@@ -647,13 +634,13 @@ extension OfflineEventQueueTests {
         XCTAssertEqual(afterWake, 2)
         stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
         XCTAssertEqual(stored[0].retryAt, clock.now.addingTimeInterval(15))
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         clock.advance(15)
         await queue.start()
         let allDelivered = await sender.count
         XCTAssertEqual(allDelivered, 52, "two failed head requests then all 50 entries, FIFO")
-        await sender.setStatus(503)
-        let fresh = await queue.reserve(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        await sender.setFallback(.success(.status(503)))
+        let fresh = await queue.reserve(body: body, generation: queue.generationToken())
         await queue.release(try XCTUnwrap(fresh))
         await queue.start()
         stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
@@ -668,12 +655,12 @@ extension OfflineEventQueueTests {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
         let clock = QueueClock()
-        let sender = QueueSender()
+        let sender = ScriptedSender(fallback: .success(.status(503)))
         let file = root.appendingPathComponent("events.json")
         let first = OfflineEventQueue(fileURL: file, now: { clock.now }, jitter: { 0.5 },
             retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, send: { try await sender.send($0) })
         for _ in 0..<50 {
-            let held = await first.reserve(body: body, endpoint: "http://localhost/event", generation: first.generationToken())
+            let held = await first.reserve(body: body, generation: first.generationToken())
             await first.release(try XCTUnwrap(held))
         }
         await first.start()
@@ -683,7 +670,7 @@ extension OfflineEventQueueTests {
         await restored.start()
         let paused = await sender.count
         XCTAssertEqual(paused, 1, "restart must not advance to the ready second entry during the saved pause")
-        await sender.setStatus(200)
+        await sender.setFallback(.success(.ok()))
         clock.advance(5)
         await restored.start()
         let delivered = await sender.count
@@ -698,17 +685,16 @@ extension OfflineEventQueueTests {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let file = root.appendingPathComponent("events.json")
-        let original = try JSONEncoder().encode([OfflineEventQueue.Entry(id: UUID(), createdAt: Date(),
-            endpoint: "http://localhost/event", body: body)])
+        let original = try JSONEncoder().encode([OfflineEventQueue.Entry(id: UUID(), createdAt: Date(), body: body)])
         try original.write(to: file)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path) }
         XCTAssertThrowsError(try Data(contentsOf: file), "fixture must deny file reads")
         let reports = QueueReports()
-        let sender = QueueSender()
-        await sender.setStatus(200)
+        let sender = ScriptedSender(fallback: .success(.status(503)))
+        await sender.setFallback(.success(.ok()))
         let queue = OfflineEventQueue(fileURL: file, report: { reports.add($0) }, send: { try await sender.send($0) })
-        let response = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let response = await queue.submit(body: body, generation: queue.generationToken())
         XCTAssertNotNil(response, "the new event still sends online")
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         XCTAssertEqual(try Data(contentsOf: file), original, "IO failure must never reset intact data")
@@ -730,7 +716,7 @@ extension OfflineEventQueueTests {
             retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, monitorFactory: { nil },
             send: { try await sender.send($0) })
         await queue.start()
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil)
         await fulfillment(of: [resumed], timeout: 1)
         await queue.stop()
@@ -741,10 +727,10 @@ extension OfflineEventQueueTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let reports = QueueReports()
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), report: { reports.add($0) }, send: { entry in
-            throw URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLStringErrorKey: entry.endpoint,
+            throw URLError(.cannotConnectToHost, userInfo: [NSURLErrorFailingURLStringErrorKey: "http://localhost/event?token=SECRET",
                 "volatile": "LocalDataTask <\(UUID())> 0x\(UUID())"])
         })
-        _ = await queue.submit(body: body, endpoint: "http://localhost/event?token=SECRET", generation: queue.generationToken())
+        _ = await queue.submit(body: body, generation: queue.generationToken())
         await queue.flush()
         let failures = reports.messages.filter { $0.contains("event failed") }
         XCTAssertEqual(failures.count, 2)
@@ -761,11 +747,11 @@ private actor NetworkRecoverySender {
     let resumed: XCTestExpectation
     private var calls = 0
     init(_ resumed: XCTestExpectation) { self.resumed = resumed }
-    func send(_ entry: OfflineEventQueue.Entry) throws -> Data {
+    func send(_ entry: OfflineEventQueue.Entry) throws -> EventDeliveryResponse {
         calls += 1
         if calls == 1 { throw URLError(.cannotConnectToHost) }
         resumed.fulfill()
-        return Data()
+        return .status(200)
     }
 }
 
@@ -773,9 +759,9 @@ extension OfflineEventQueueTests {
     func testKnownSessionCannotBeReplacedByLaterSessionForTheSameUid() async throws {
         let root = root()
         defer { try? FileManager.default.removeItem(at: root) }
-        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { _ in Data() })
+        let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), send: { _ in .status(200) })
         let original = Data(#"{"user":{"uid":"same","ses":"at-enqueue"},"data":[]}"#.utf8)
-        let reservation = await queue.reserve(body: original, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let reservation = await queue.reserve(body: original, generation: queue.generationToken())
         let held = try XCTUnwrap(reservation)
         let later = Data(#"{"user":{"uid":"same","ses":"later-session"},"data":[]}"#.utf8)
         let resolved = try await queue.resolveBody(id: held.entry.id, body: later, generation: queue.generationToken())
@@ -790,12 +776,12 @@ extension OfflineEventQueueTests {
         let clock = QueueClock()
         // Model a process restart with 501 durable entries, avoiding 501 write cycles.
         let entries = (0...500).map { index in
-            OfflineEventQueue.Entry(id: UUID(), createdAt: clock.now, endpoint: "http://localhost/event",
+            OfflineEventQueue.Entry(id: UUID(), createdAt: clock.now,
                 body: Data("{\"index\":\(index)}".utf8))
         }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try JSONEncoder().encode(entries).write(to: file)
-        let queue = OfflineEventQueue(fileURL: file, now: { clock.now }, send: { _ in XCTFail("Counting must not send"); return Data() })
+        let queue = OfflineEventQueue(fileURL: file, now: { clock.now }, send: { _ in XCTFail("Counting must not send"); return .status(200) })
         let count = await queue.pendingCount()
         XCTAssertEqual(count, 500)
         let retained = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))

@@ -14,11 +14,29 @@ internal class GravityRepository {
     private init() {
         urlSession = Self.makeURLSession()
         errorReportLimiter = ErrorReportLimiter()
+        eventSession = Self.makeEventSession(like: urlSession)
+        ownsEventSession = true
     }
 
-    internal init(urlSession: URLSession, errorReportLimiter: ErrorReportLimiter = ErrorReportLimiter()) {
+    /// `eventSession` carries only `/event`; when nil it is derived from
+    /// `urlSession`'s configuration without redirects and owned by this instance.
+    internal init(urlSession: URLSession, errorReportLimiter: ErrorReportLimiter = ErrorReportLimiter(),
+                  eventSession: URLSession? = nil) {
         self.urlSession = urlSession
         self.errorReportLimiter = errorReportLimiter
+        self.eventSession = eventSession ?? Self.makeEventSession(like: urlSession)
+        ownsEventSession = eventSession == nil
+    }
+
+    deinit {
+        // A session retains its delegate until invalidated; let in-flight work finish.
+        if ownsEventSession { eventSession.finishTasksAndInvalidate() }
+    }
+
+    /// Cancels in-flight requests on both sessions and invalidates them.
+    internal func invalidateAndCancel() {
+        urlSession.invalidateAndCancel()
+        eventSession.invalidateAndCancel()
     }
 
     private let jsonEncoder: JSONEncoder = {
@@ -41,13 +59,24 @@ internal class GravityRepository {
     }
 
     private let urlSession: URLSession
+    /// `/event` only: refuses redirects so 3xx reaches the queue as a response.
+    /// `/visit`, `/choose`, WRIMP and error reports stay on `urlSession`.
+    private let eventSession: URLSession
+    private let ownsEventSession: Bool
     private let errorReportLimiter: ErrorReportLimiter
+
+    /// Read at every send: the address is a route, never stored with the event.
+    internal var eventEndpoint: String { "\(GravitySDK.instance.proxyUrl ?? BASE_URL)\(EVENT)" }
 
     private static func makeURLSession() -> URLSession {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 5.0
         configuration.timeoutIntervalForResource = 5.0
         return URLSession(configuration: configuration)
+    }
+
+    private static func makeEventSession(like session: URLSession) -> URLSession {
+        URLSession(configuration: session.configuration, delegate: EventRedirectGuard(), delegateQueue: nil)
     }
 
     func visit(
@@ -105,7 +134,6 @@ internal class GravityRepository {
         let generation = queueGeneration ?? queue.generationToken()
         let lifetime = queueIdentity ?? queue.identityLifetime.snapshot()
         let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
-        let endpoint = "\(sdk.proxyUrl ?? BASE_URL)\(EVENT)"
         var reservation: OfflineEventQueue.Reservation?
         defer {
             if let reservation { Task { await queue.release(reservation) } }
@@ -121,7 +149,7 @@ internal class GravityRepository {
                 options: options
             )
             let originalBody = try jsonEncoder.encode(frozen)
-            guard let held = await queue.reserve(body: originalBody, endpoint: endpoint, generation: generation, identity: lifetime) else { return nil }
+            guard let held = await queue.reserve(body: originalBody, generation: generation, identity: lifetime) else { return nil }
             reservation = held
             let identityRequest = try await sessionManager.beginRequest(
                 customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
@@ -355,11 +383,15 @@ internal class GravityRepository {
         sessionManager.cachedUser(customUser: customerUser)
     }
 
-    func sendQueuedEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, notifyRecovery: Bool = true) async throws -> Data {
+    /// Sends one `/event` body to the address current at send time. Every HTTP
+    /// status is returned; only transport failure, cancellation and an invalid
+    /// address throw. Only a 2xx announces recovery, and only when asked.
+    func sendQueuedEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, notifyRecovery: Bool = true) async throws -> EventDeliveryResponse {
         try Task.checkCancellation()
-        guard let url = URL(string: entry.endpoint),
-              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
-            throw NetworkError.invalidURL(entry.endpoint)
+        let endpoint = eventEndpoint
+        guard let url = URL(string: endpoint),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false else {
+            throw NetworkError.invalidURL(endpoint)
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -369,20 +401,20 @@ internal class GravityRepository {
         logHttpRequest(request: request)
         let data: Data
         let response: URLResponse
-        do { (data, response) = try await urlSession.data(for: request) }
+        do { (data, response) = try await eventSession.data(for: request) }
         catch let error as URLError {
-            throw NetworkError.transportFailure(error, method: "POST", url: entry.endpoint)
+            throw NetworkError.transportFailure(error, method: "POST", url: endpoint)
         }
         guard let response = response as? HTTPURLResponse else { throw NetworkError.invalidResponse }
         logHttpResponse(response: response, data: data, method: "POST")
-        guard (200...299).contains(response.statusCode) else { throw NetworkError.httpError(statusCode: response.statusCode, method: "POST", url: entry.endpoint) }
-        if notifyRecovery { NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil) }
-        return data
+        let delivery = EventDeliveryResponse(response, body: data)
+        if delivery.isSuccess && notifyRecovery { NotificationCenter.default.post(name: .gravitySDKRequestSucceeded, object: nil) }
+        return delivery
     }
 
     private struct DeferredEventResponse: Decodable { let user: User? }
 
-    func sendDeferredEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, queue: OfflineEventQueue) async throws -> Data {
+    func sendDeferredEvent(_ entry: OfflineEventQueue.Entry, apiKey: String, queue: OfflineEventQueue) async throws -> EventDeliveryResponse {
         try Task.checkCancellation()
         let generation = queue.generationToken()
         guard var body = try JSONSerialization.jsonObject(with: entry.body) as? [String: Any] else { throw NetworkError.invalidResponse }
@@ -421,13 +453,13 @@ internal class GravityRepository {
             throw CancellationError()
         }
         try Task.checkCancellation()
-        let data = try await sendQueuedEvent(resolved, apiKey: apiKey, notifyRecovery: false)
-        if let lease, sameOwner(), resolved.finalAnonymous != true,
-           let response = try? jsonDecoder.decode(DeferredEventResponse.self, from: data) {
+        let delivery = try await sendQueuedEvent(resolved, apiKey: apiKey, notifyRecovery: false)
+        if delivery.isSuccess, let lease, sameOwner(), resolved.finalAnonymous != true,
+           let response = try? jsonDecoder.decode(DeferredEventResponse.self, from: delivery.body) {
             _ = saveUserIfNeeded(request: lease, contentResponseUser: response.user)
         }
         // Queued campaigns never enter the presentation pipeline.
-        return data
+        return delivery
     }
 
     private func mixPageContextAttributes(_ pageContext: PageContext)

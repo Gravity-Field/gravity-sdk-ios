@@ -13,10 +13,15 @@ private final class EventQueueEpoch: @unchecked Sendable {
 /// One serial disk owner and sender per API-key/section namespace. The online
 /// reservation is durable even while it waits for another request's session.
 internal actor OfflineEventQueue {
+    /// Storage schema written into every entry as `v`.
+    static let schema = 1
+
+    /// A queued `/event` body. The address is not stored: it is a route read at
+    /// send time, so a changed `proxyUrl` applies to entries already queued.
     struct Entry: Codable, Equatable, Sendable {
+        var v: Int = OfflineEventQueue.schema
         let id: UUID
         var createdAt: Date
-        let endpoint: String
         var body: Data
         var attempts: Int = 0
         // Separate from backoff: only failed queued HTTP retries consume this
@@ -33,14 +38,16 @@ internal actor OfflineEventQueue {
         let generation: UInt64
         let persisted: Bool
     }
+    /// `data` is the body of a 2xx answer.
     struct Delivery { let data: Data; let allowsResponse: Bool }
 
     private struct Flight {
-        let task: Task<Data, Error>?
+        let task: Task<EventDeliveryResponse, Error>?
         let initial: Bool
         let persisted: Bool
     }
-    typealias Sender = @Sendable (Entry) async throws -> Data
+    /// Returns every HTTP answer; throws only for transport, cancellation and invalid address.
+    typealias Sender = @Sendable (Entry) async throws -> EventDeliveryResponse
 
     nonisolated let fileURL: URL
     nonisolated let identityLifetime: EventIdentityLifetime
@@ -152,9 +159,9 @@ internal actor OfflineEventQueue {
         catch { log("Unable to read or prune the event queue"); return 0 }
     }
 
-    func reserve(body: Data, endpoint: String, generation: UInt64, identity: EventIdentityLifetime.Snapshot? = nil) -> Reservation? {
-        guard !Task.isCancelled, generation == generationToken(), Self.validEndpoint(endpoint) else { return nil }
-        var entry = Entry(id: UUID(), createdAt: now(), endpoint: endpoint, body: body)
+    func reserve(body: Data, generation: UInt64, identity: EventIdentityLifetime.Snapshot? = nil) -> Reservation? {
+        guard !Task.isCancelled, generation == generationToken() else { return nil }
+        var entry = Entry(id: UUID(), createdAt: now(), body: body)
         let lifetime = identity ?? identityLifetime.snapshot()
         entry.identityLifetime = lifetime.token
         var persisted = settings().enabled
@@ -208,8 +215,8 @@ internal actor OfflineEventQueue {
         scheduleRetry()
     }
 
-    func submit(body: Data, endpoint: String, generation: UInt64) async -> Data? {
-        guard let reservation = reserve(body: body, endpoint: endpoint, generation: generation) else { return nil }
+    func submit(body: Data, generation: UInt64) async -> Data? {
+        guard let reservation = reserve(body: body, generation: generation) else { return nil }
         return await sendReserved(reservation, body: body)?.data
     }
 
@@ -377,10 +384,10 @@ internal actor OfflineEventQueue {
             // HTTP log listener must still cancel that caller. Clear invalidates
             // its result; an online request already on the wire cannot be recalled.
             flights[entry.id] = Flight(task: nil, initial: true, persisted: persisted)
-            do { result = .success(try await sender(entry)) }
+            do { result = Self.legacyResult(try await sender(entry)) }
             catch { result = .failure(error) }
         } else {
-            let task = Task<Data, Error> {
+            let task = Task<EventDeliveryResponse, Error> {
                 try Task.checkCancellation()
                 guard generation == self.generationToken(), self.entries.contains(where: { $0.id == entry.id }) else {
                     throw CancellationError()
@@ -389,6 +396,7 @@ internal actor OfflineEventQueue {
             }
             flights[entry.id] = Flight(task: task, initial: false, persisted: persisted)
             result = await withTaskCancellationHandler(operation: { await task.result }, onCancel: { task.cancel() })
+                .flatMap(Self.legacyResult)
         }
         flights.removeValue(forKey: entry.id)
         guard generation == generationToken(), !persisted || entries.contains(where: { $0.id == entry.id }) else { return nil }
@@ -401,7 +409,7 @@ internal actor OfflineEventQueue {
             if !(error is CancellationError), (error as? URLError)?.code != .cancelled {
                 let outcome = Self.retryable(error) ? (persisted ? "queued" : "failed") : "rejected"
                 let diagnostic = (error as? URLError).map {
-                    NetworkError.transportFailure($0, method: "POST", url: entry.endpoint)
+                    NetworkError.transportFailure($0, method: "POST", url: Self.failingURL($0))
                 } ?? error
                 report("event failed (\(outcome)): " + NetworkError.diagnosticText(diagnostic))
             }
@@ -520,7 +528,7 @@ internal actor OfflineEventQueue {
         }.filter {
             $0.createdAt.timeIntervalSince1970.isFinite && (time.timeIntervalSince($0.createdAt) <= config.maxAge
                 || (config.maxAge == 0 && reserved.contains($0.id)))
-                && Self.validEndpoint($0.endpoint) && !terminal.contains($0.id) && seen.insert($0.id).inserted
+                && !terminal.contains($0.id) && seen.insert($0.id).inserted
         }.suffix(config.maxEntries)) }
         if next != entries {
             let dropped = entries.filter { entry in !next.contains(where: { $0.id == entry.id }) && !terminal.contains(entry.id) }
@@ -554,10 +562,19 @@ internal actor OfflineEventQueue {
         (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
     }
 
-    private static func validEndpoint(_ value: String) -> Bool {
-        guard let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              let host = url.host, !host.isEmpty else { return false }
-        return true
+    /// Bridge until the queue classifies responses itself: a non-2xx answer
+    /// takes the previous `NetworkError.httpError` path unchanged.
+    private static func legacyError(_ response: EventDeliveryResponse) -> Error? {
+        response.isSuccess ? nil : NetworkError.httpError(statusCode: response.status, method: "POST", url: "")
+    }
+
+    private static func legacyResult(_ response: EventDeliveryResponse) -> Result<Data, Error> {
+        legacyError(response).map { .failure($0) } ?? .success(response.body)
+    }
+
+    private static func failingURL(_ error: URLError) -> String {
+        error.userInfo[NSURLErrorFailingURLStringErrorKey] as? String
+            ?? (error.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString ?? ""
     }
 
     private static func isServerFailure(_ error: Error) -> Bool {
@@ -573,5 +590,24 @@ internal actor OfflineEventQueue {
         retryTask?.cancel()
         monitor?.cancel()
         observers.forEach { NotificationCenter.default.removeObserver($0) }
+    }
+}
+
+extension OfflineEventQueue.Entry {
+    /// Tolerates entries written before `v` existed and ignores retired fields
+    /// such as the stored `endpoint`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        v = try container.decodeIfPresent(Int.self, forKey: .v) ?? 1
+        id = try container.decode(UUID.self, forKey: .id)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        body = try container.decode(Data.self, forKey: .body)
+        attempts = try container.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
+        serverAttempts = try container.decodeIfPresent(Int.self, forKey: .serverAttempts)
+        retryAt = try container.decodeIfPresent(Date.self, forKey: .retryAt)
+        networkFailure = try container.decodeIfPresent(Bool.self, forKey: .networkFailure) ?? false
+        queuePause = try container.decodeIfPresent(Bool.self, forKey: .queuePause)
+        identityLifetime = try container.decodeIfPresent(String.self, forKey: .identityLifetime)
+        finalAnonymous = try container.decodeIfPresent(Bool.self, forKey: .finalAnonymous)
     }
 }

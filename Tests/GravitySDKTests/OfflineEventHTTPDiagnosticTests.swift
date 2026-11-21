@@ -15,15 +15,13 @@ final class OfflineEventHTTPDiagnosticTests: XCTestCase {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let repository = GravityRepository(urlSession: session)
+        defer { repository.invalidateAndCancel() }
+        // The address comes from proxyUrl at send time; its credentials never reach logs.
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: "https://user:AUTH-SECRET@example.test")
         let entry = OfflineEventQueue.Entry(id: UUID(), createdAt: Date(),
-            endpoint: "https://example.test/event?token=QUERY-SECRET",
             body: Data(#"{"user":{"uid":"USER-SECRET"},"data":[]}"#.utf8))
-        do {
-            _ = try await repository.sendQueuedEvent(entry, apiKey: "API-KEY-SECRET")
-            XCTFail("403 must reject the event")
-        } catch {
-            XCTAssertEqual(String(describing: error), "POST https://example.test/event -> 403")
-        }
+        let response = try await repository.sendQueuedEvent(entry, apiKey: "API-KEY-SECRET")
+        XCTAssertEqual(response.status, 403, "a rejection is returned as a response, not thrown")
         let logs = messages.values.filter { $0.hasPrefix("[HTTP]") }.joined(separator: "\n")
         for retained in ["POST", "403", "https://example.test/event"] { XCTAssertTrue(logs.contains(retained)) }
         for removed in ["SECRET", "Authorization", "Content-Length", "BODY", "COMMON HEADERS"] {

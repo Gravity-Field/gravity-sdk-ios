@@ -115,8 +115,9 @@ extension SDKSingletonTests {
                     }
                 }
                 _ = await server.waitFor(1)
-                // Cancelling the session produces URLError.cancelled even while the Swift task is not cancelled.
-                session.invalidateAndCancel()
+                // Cancelling the sessions produces URLError.cancelled even while the Swift task is not cancelled.
+                // `/event` travels on the repository's own redirect-free session, so cancel both.
+                repository.invalidateAndCancel()
                 await task.value
                 let result = await XCTWaiter.fulfillment(of: [report], timeout: 1)
                 #expect(result == .completed)

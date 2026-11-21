@@ -8,6 +8,8 @@ final class RecordingServer: @unchecked Sendable {
     struct Request {
         let path: String
         let body: [String: Any]
+        /// Exact request body bytes as received on the wire.
+        var rawBody = Data()
     }
 
     struct Response {
@@ -17,6 +19,8 @@ final class RecordingServer: @unchecked Sendable {
         var rawBody: Data? = nil
         var sendAfter: DispatchGroup? = nil
         var disconnect = false
+        /// Extra response headers; a `Content-Type` here replaces the JSON default.
+        var headers: [String: String] = [:]
     }
 
     private var requestObserver: ((Request) -> Void)?
@@ -180,7 +184,7 @@ final class RecordingServer: @unchecked Sendable {
         let path = parts.count > 1 ? String(parts[1]) : ""
         let bodyData = buffer[headerEnd.upperBound..<(headerEnd.upperBound + contentLength)]
         let body = (try? JSONSerialization.jsonObject(with: Data(bodyData))) as? [String: Any] ?? [:]
-        return Request(path: path, body: body)
+        return Request(path: path, body: body, rawBody: Data(bodyData))
     }
 
     private func respond(_ connection: NWConnection, request: Request) {
@@ -198,9 +202,12 @@ final class RecordingServer: @unchecked Sendable {
         }
         let body = answer.rawBody ?? (try? JSONSerialization.data(withJSONObject: answer.json)) ?? Data()
         let statusCode = holdNext ? heldStatusCode : answer.status
+        var headers = answer.headers
+        if !headers.keys.contains(where: { $0.lowercased() == "content-type" }) { headers["Content-Type"] = "application/json" }
+        let extra = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)\r\n" }.joined()
         var response = Data(
             ("HTTP/1.1 \(statusCode) Response\r\n"
-                + "Content-Type: application/json\r\n"
+                + extra
                 + "Content-Length: \(body.count)\r\n"
                 + "Connection: close\r\n\r\n").utf8
         )

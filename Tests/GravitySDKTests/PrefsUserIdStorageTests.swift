@@ -252,7 +252,7 @@ extension PrefsUserIdStorageTests {
         let file = root.appendingPathComponent("events.json")
         let queue = OfflineEventQueue(fileURL: file, identityLifetime: lifetime, send: { _ in throw URLError(.notConnectedToInternet) })
         let anonymous = Data(#"{"user":{},"data":[]}"#.utf8)
-        let held = await queue.reserve(body: anonymous, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let held = await queue.reserve(body: anonymous, generation: queue.generationToken())
         let entry = try #require(held?.entry)
         defaults.refusesSync = true
         #expect(throws: GravityUserIdError.storageWriteFailed) {

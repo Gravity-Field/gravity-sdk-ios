@@ -32,8 +32,7 @@ extension EventQueueDiagnosticTests {
         }, write: { _, _ in throw OfflineQueueError.storageUnavailable }, send: { _ in
             throw URLError(.notConnectedToInternet)
         })
-        _ = await queue.submit(body: Data(#"{"user":{},"data":[]}"#.utf8),
-            endpoint: "http://localhost/event", generation: queue.generationToken())
+        _ = await queue.submit(body: Data(#"{"user":{},"data":[]}"#.utf8), generation: queue.generationToken())
         await fulfillment(of: [reported], timeout: 1)
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 0)

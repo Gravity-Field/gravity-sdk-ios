@@ -249,7 +249,7 @@ extension OfflineEventWireTests {
             productViewBuilder: nil, productFilter: nil, uiSettings: nil)
         sdk.offlineEventQueue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), identityLifetime: lifetime,
             write: { _, _ in throw OfflineQueueError.storageUnavailable }, send: { _ in
-                XCTFail("no transport should run"); return Data()
+                XCTFail("no transport should run"); return .status(200)
             })
         GravitySDK.initialize(sdk)
         let original = try Data(contentsOf: marker)
@@ -271,7 +271,7 @@ extension OfflineEventWireTests {
         let queue = OfflineEventQueue(fileURL: file, identityLifetime: lifetime, send: { _ in throw URLError(.notConnectedToInternet) })
         sdk.offlineEventQueue = queue
         let anonymous = Data(#"{"user":{},"data":[]}"#.utf8)
-        let held = await queue.reserve(body: anonymous, endpoint: "http://localhost/event", generation: queue.generationToken())
+        let held = await queue.reserve(body: anonymous, generation: queue.generationToken())
         let entry = try XCTUnwrap(held?.entry)
         let originalMarker = try Data(contentsOf: marker)
         let originalProcess = lifetime.snapshot().processToken

@@ -5,6 +5,7 @@
 - Persist event requests before delivery, keeping their known user, session and event time across retries; retain up to 500 entries for seven days by default.
 - Add queue settings and async flush, clear and pending-count controls; retry network failures and HTTP 408/429/5xx on recovery with bounded backoff. Modal visible impressions keep their existing durable store.
 - Preserve main’s live-event session behavior. Queued anonymous events can open or join their unchanged device session; events after reset, restore or a custom-user change stay anonymous and cannot replace the current user. Queued responses never show campaigns.
+- Send queued events to the proxy URL current at send time instead of the address stored when they were queued; `/event` requests no longer follow HTTP redirects, so a 3xx reaches the queue instead of being replayed as GET.
 
 ## 1.3.1
 
