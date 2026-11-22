@@ -10,9 +10,35 @@ final class RecordingServer: @unchecked Sendable {
         let body: [String: Any]
     }
 
+    struct Response {
+        var json: [String: Any]
+        var status = 200
+        var delay: TimeInterval = 0
+        var rawBody: Data? = nil
+        var sendAfter: DispatchGroup? = nil
+        var disconnect = false
+    }
+
+    private var requestObserver: ((Request) -> Void)?
+    private var requestWaiters: [UUID: (count: Int, continuation: CheckedContinuation<[Request], Never>)] = [:]
+
+    /// Called on the server queue; observers should signal expectations, not query this server.
+    func observeRequests(_ observer: ((Request) -> Void)?) {
+        queue.sync { requestObserver = observer }
+    }
+
+    private var responseHandler: ((Request) -> Response)?
+
+    func setResponseHandler(_ handler: @escaping (Request) -> Response) {
+        queue.sync { responseHandler = handler }
+    }
+
     private let queue = DispatchQueue(label: "RecordingServer")
     private let listener: NWListener
     private var requests: [Request] = []
+    private var holdNext = false
+    private var heldStatusCode = 200
+    private var held: [(NWConnection, Data)] = []
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 
     // Accessed only on `queue`
@@ -63,9 +89,26 @@ final class RecordingServer: @unchecked Sendable {
     func reset(campaigns: [[String: Any]] = [], content: [[String: Any]] = [], responseUser: [String: Any] = ["uid": "server-uid", "ses": "server-ses"]) {
         queue.sync {
             requests.removeAll()
+            responseHandler = nil
             self.campaigns = campaigns
             self.content = content
             self.responseUser = responseUser
+        }
+    }
+
+    /// Hold one fully constructed answer so tests can change identity before it arrives.
+    func holdNextResponse(statusCode: Int = 200) {
+        queue.sync {
+            holdNext = true
+            heldStatusCode = statusCode
+        }
+    }
+
+    func releaseHeldResponses() {
+        queue.sync {
+            let responses = held
+            held.removeAll()
+            for (connection, data) in responses { send(connection, data: data) }
         }
     }
 
@@ -73,13 +116,18 @@ final class RecordingServer: @unchecked Sendable {
         queue.sync { requests }
     }
 
-    /// Waits until at least `count` requests arrived (async SDK flows).
-    func waitFor(_ count: Int, timeout: TimeInterval = 5) async -> [Request] {
-        let deadline = Date().addingTimeInterval(timeout)
-        while recorded.count < count, Date() < deadline {
-            try? await Task.sleep(nanoseconds: 20_000_000)
+    /// Resumes directly from request receipt, with a bounded timeout for negative cases.
+    func waitFor(_ count: Int, timeout: TimeInterval = 10) async -> [Request] {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if self.requests.count >= count { continuation.resume(returning: self.requests); return }
+                let id = UUID()
+                self.requestWaiters[id] = (count, continuation)
+                self.queue.asyncAfter(deadline: .now() + timeout) {
+                    self.requestWaiters.removeValue(forKey: id)?.continuation.resume(returning: self.requests)
+                }
+            }
         }
-        return recorded
     }
 
     private func handle(_ connection: NWConnection) {
@@ -104,7 +152,13 @@ final class RecordingServer: @unchecked Sendable {
             if let data { buffer.append(data) }
             if let request = Self.parse(buffer) {
                 self.requests.append(request)
-                self.respond(connection, path: request.path)
+                let ready = self.requestWaiters.filter { self.requests.count >= $0.value.count }
+                for (id, waiter) in ready {
+                    self.requestWaiters.removeValue(forKey: id)
+                    waiter.continuation.resume(returning: self.requests)
+                }
+                self.requestObserver?(request)
+                self.respond(connection, request: request)
             } else if isComplete || error != nil {
                 connection.cancel()
             } else {
@@ -129,22 +183,43 @@ final class RecordingServer: @unchecked Sendable {
         return Request(path: path, body: body)
     }
 
-    private func respond(_ connection: NWConnection, path: String) {
+    private func respond(_ connection: NWConnection, request: Request) {
+        let path = request.path
         var json: [String: Any] = ["user": responseUser]
         if path.hasSuffix("/visit") || path.hasSuffix("/event") {
             json["campaigns"] = campaigns
         } else {
             json["data"] = content
         }
-        let body = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+        let answer = responseHandler?(request) ?? Response(json: json)
+        if answer.disconnect {
+            connection.cancel()
+            return
+        }
+        let body = answer.rawBody ?? (try? JSONSerialization.data(withJSONObject: answer.json)) ?? Data()
+        let statusCode = holdNext ? heldStatusCode : answer.status
         var response = Data(
-            ("HTTP/1.1 200 OK\r\n"
+            ("HTTP/1.1 \(statusCode) Response\r\n"
                 + "Content-Type: application/json\r\n"
                 + "Content-Length: \(body.count)\r\n"
                 + "Connection: close\r\n\r\n").utf8
         )
         response.append(body)
-        connection.send(content: response, completion: .contentProcessed { _ in
+        let bytes = response
+        let send = {
+            self.queue.asyncAfter(deadline: .now() + answer.delay) {
+                self.send(connection, data: bytes)
+            }
+        }
+        if holdNext {
+            holdNext = false
+            held.append((connection, response))
+        } else if let sendAfter = answer.sendAfter { sendAfter.notify(queue: queue, execute: send) }
+        else { send() }
+    }
+
+    private func send(_ connection: NWConnection, data: Data) {
+        connection.send(content: data, completion: .contentProcessed { _ in
             connection.cancel()
         })
     }

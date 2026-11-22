@@ -11,7 +11,15 @@ internal class GravityRepository {
 
     private static let TAG = "Repository"
 
-    private init() {}
+    private init() {
+        urlSession = Self.makeURLSession()
+        errorReportLimiter = ErrorReportLimiter()
+    }
+
+    internal init(urlSession: URLSession, errorReportLimiter: ErrorReportLimiter = ErrorReportLimiter()) {
+        self.urlSession = urlSession
+        self.errorReportLimiter = errorReportLimiter
+    }
 
     private let jsonEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
@@ -24,34 +32,41 @@ internal class GravityRepository {
         return decoder
     }()
 
-    private let prefs = Prefs.shared
     private let deviceUtils = DeviceUtils.shared
 
-    private var userIdCache: String?
-    private var sessionIdCache: String?
+    internal let sessionManager = SessionManager(storage: Prefs.shared)
 
     private var baseUrl: String {
         return GravitySDK.instance.proxyUrl ?? BASE_URL
     }
 
-    private lazy var urlSession: URLSession = {
+    private let urlSession: URLSession
+    private let errorReportLimiter: ErrorReportLimiter
+
+    private static func makeURLSession() -> URLSession {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 5.0
         configuration.timeoutIntervalForResource = 5.0
         return URLSession(configuration: configuration)
-    }()
+    }
 
     func visit(
         pageContext: PageContext,
         options: Options,
-        customerUser: User?
+        customerUser: User?,
+        identityGeneration: UInt64? = nil,
+        raisedIdentity: SessionManager.Snapshot? = nil
     ) async -> CampaignIdsResponse? {
         do {
+            let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
+            let identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
+            defer { sessionManager.finish(identityRequest) }
             let requestBody = VisitRequest(
                 sec: GravitySDK.instance.section,
                 device: deviceUtils.getDevice(),
                 type: "screenview",
-                user: userForRequest(customerUser),
+                user: identityRequest.user,
                 ctx: mixPageContextAttributes(pageContext),
                 options: options
             )
@@ -62,12 +77,13 @@ internal class GravityRepository {
                 body: requestBody
             )
 
-            saveUserIfNeeded(
-                customerUser: customerUser,
-                contentResponseUser: response.user
-            )
+            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
+            try Task.checkCancellation()
             return response
+        } catch is CancellationError {
+            return nil
         } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
             GravityLogger.e(Self.TAG, "visit failed: \(error)")
             return nil
         }
@@ -78,14 +94,20 @@ internal class GravityRepository {
         raisedAt: Date,
         pageContext: PageContext,
         options: Options,
-        customerUser: User?
+        customerUser: User?,
+        identityGeneration: UInt64? = nil,
+        raisedIdentity: SessionManager.Snapshot? = nil
     ) async -> CampaignIdsResponse? {
         do {
+            let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
+            let identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
+            defer { sessionManager.finish(identityRequest) }
             let requestBody = EventRequest(
                 sec: GravitySDK.instance.section,
                 device: deviceUtils.getDevice(),
                 data: events.map { EventPayload(event: $0, raisedAt: raisedAt) },
-                user: userForRequest(customerUser),
+                user: identityRequest.user,
                 ctx: mixPageContextAttributes(pageContext),
                 options: options
             )
@@ -96,12 +118,13 @@ internal class GravityRepository {
                 body: requestBody
             )
 
-            saveUserIfNeeded(
-                customerUser: customerUser,
-                contentResponseUser: response.user
-            )
+            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
+            try Task.checkCancellation()
             return response
+        } catch is CancellationError {
+            return nil
         } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
             GravityLogger.e(Self.TAG, "event failed: \(error)")
             return nil
         }
@@ -112,19 +135,25 @@ internal class GravityRepository {
         options: Options,
         contentSettings: ContentSettings,
         customerUser: User? = nil,
-        pageContext: PageContext
+        pageContext: PageContext,
+        identityGeneration: UInt64? = nil,
+        rules: [RtRule]? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
         do {
+            let identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: identityGeneration ?? sessionManager.generation)
+            defer { sessionManager.finish(identityRequest) }
             let requestBody = ContentRequest(
                 sec: GravitySDK.instance.section,
                 device: deviceUtils.getDevice(),
                 data: [
                     ByCampaignIdData(
                         campaignId: campaignId,
-                        options: contentSettings
+                        options: contentSettings,
+                        rules: rules
                     )
                 ],
-                user: userForRequest(customerUser),
+                user: identityRequest.user,
                 ctx: mixPageContextAttributes(pageContext),
                 options: options
             )
@@ -136,12 +165,13 @@ internal class GravityRepository {
             )
             let response = try parseContentResponse(data)
 
-            saveUserIfNeeded(
-                customerUser: customerUser,
-                contentResponseUser: response.data.user
-            )
+            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user) else { return nil }
+            try Task.checkCancellation()
             return response
+        } catch is CancellationError {
+            return nil
         } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
             GravityLogger.e(Self.TAG, "chooseByCampaignIdWithDetails failed: \(error)")
             return nil
         }
@@ -152,19 +182,25 @@ internal class GravityRepository {
         options: Options,
         contentSettings: ContentSettings,
         customerUser: User? = nil,
-        pageContext: PageContext
+        pageContext: PageContext,
+        identityGeneration: UInt64? = nil,
+        rules: [RtRule]? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
         do {
+            let identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: identityGeneration ?? sessionManager.generation)
+            defer { sessionManager.finish(identityRequest) }
             let requestBody = ContentRequest(
                 sec: GravitySDK.instance.section,
                 device: deviceUtils.getDevice(),
                 data: [
                     BySelectorData(
                         selector: selector,
-                        options: contentSettings
+                        options: contentSettings,
+                        rules: rules
                     )
                 ],
-                user: userForRequest(customerUser),
+                user: identityRequest.user,
                 ctx: mixPageContextAttributes(pageContext),
                 options: options
             )
@@ -176,12 +212,13 @@ internal class GravityRepository {
             )
             let response = try parseContentResponse(data)
 
-            saveUserIfNeeded(
-                customerUser: customerUser,
-                contentResponseUser: response.data.user
-            )
+            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.data.user) else { return nil }
+            try Task.checkCancellation()
             return response
+        } catch is CancellationError {
+            return nil
         } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
             GravityLogger.e(Self.TAG, "chooseBySelectorWithDetails failed: \(error)")
             return nil
         }
@@ -192,19 +229,25 @@ internal class GravityRepository {
         options: Options,
         contentSettings: ContentSettings,
         customerUser: User? = nil,
-        pageContext: PageContext
+        pageContext: PageContext,
+        identityGeneration: UInt64? = nil,
+        rules: [RtRule]? = nil
     ) async -> ContentResponse? {
         do {
+            let identityRequest = try await sessionManager.beginRequest(
+                customUser: customerUser, generation: identityGeneration ?? sessionManager.generation)
+            defer { sessionManager.finish(identityRequest) }
             let requestBody = ContentRequest(
                 sec: GravitySDK.instance.section,
                 device: deviceUtils.getDevice(),
                 data: [
                     ByGroupData(
                         group: group,
-                        options: contentSettings
+                        options: contentSettings,
+                        rules: rules
                     )
                 ],
-                user: userForRequest(customerUser),
+                user: identityRequest.user,
                 ctx: mixPageContextAttributes(pageContext),
                 options: options
             )
@@ -215,12 +258,13 @@ internal class GravityRepository {
                 body: requestBody
             )
 
-            saveUserIfNeeded(
-                customerUser: customerUser,
-                contentResponseUser: response.user
-            )
+            guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
+            try Task.checkCancellation()
             return response
+        } catch is CancellationError {
+            return nil
         } catch {
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
             GravityLogger.e(Self.TAG, "chooseByGroup failed: \(error)")
             return nil
         }
@@ -245,16 +289,17 @@ internal class GravityRepository {
         message: String,
         stacktrace: String
     ) async {
+        guard !Task.isCancelled,
+              let permit = errorReportLimiter.begin(message: message, stacktrace: stacktrace) else { return }
+        defer { errorReportLimiter.complete(permit, delivered: false) }
         let customerUser = GravitySDK.instance.user
-        let uid: String
-        let ses: String
-        if let customerUser = customerUser {
-            uid = customerUser.custom ?? ""
-            ses = customerUser.ses ?? ""
-        } else {
-            uid = userIdCache ?? ""
-            ses = sessionIdCache ?? ""
-        }
+        let cached = sessionManager.cachedUser(customUser: nil)
+        // SessionManager owns the current device identity, including reset/restore.
+        // Never resurrect stale storage or substitute the host's custom user id.
+        let uid = [cached.uid].compactMap { $0 }.first { !$0.isEmpty }
+            ?? deviceUtils.getDeviceId()
+        let ses = [cached.ses, customerUser?.ses].compactMap { $0 }
+            .first { !$0.isEmpty } ?? "no-session"
         let sec = GravitySDK.instance.section
 
         let logMessage = LogMessage(
@@ -274,25 +319,15 @@ internal class GravityRepository {
                 throw NetworkError.invalidURL(urlString)
             }
             try await performRequest(url: url, method: "POST", body: logMessage, authorized: false)
+            errorReportLimiter.complete(permit, delivered: true)
         } catch {
+            errorReportLimiter.complete(permit, delivered: false)
             GravityLogger.e(Self.TAG, "sendErrorMessage failed: \(error)", sendToBack: false)
         }
     }
 
     func userForRequest(_ customerUser: User?) -> User {
-        if let customerUser = customerUser {
-            return customerUser
-        } else if let userIdCache = userIdCache,
-            let sessionIdCache = sessionIdCache
-        {
-            return User(uid: userIdCache, ses: sessionIdCache)
-        } else if userIdCache == nil, let sessionIdCache = sessionIdCache {
-            let userId = prefs.getUserId()
-            return User(uid: userId, ses: sessionIdCache)
-        } else {
-            let userId = prefs.getUserId()
-            return User(uid: userId, ses: nil)
-        }
+        sessionManager.cachedUser(customUser: customerUser)
     }
 
     private func mixPageContextAttributes(_ pageContext: PageContext)
@@ -314,23 +349,12 @@ internal class GravityRepository {
         )
     }
 
-    private func saveUserIfNeeded(
-        customerUser: User?,
-        contentResponseUser: User?
-    ) {
-        guard customerUser == nil else { return }
-
-        let uid = contentResponseUser?.uid
-        let ses = contentResponseUser?.ses
-
-        if let uid = uid {
-            Prefs.shared.setUserId(uid)
-            userIdCache = uid
+    private func saveUserIfNeeded(request: SessionManager.Request, contentResponseUser: User?) -> Bool {
+        do { try sessionManager.accept(contentResponseUser, for: request) }
+        catch {
+            GravityLogger.e(Self.TAG, "Server UID is available in memory but could not be stored: \(error)", sendToBack: false)
         }
-
-        if let ses = ses {
-            sessionIdCache = ses
-        }
+        return sessionManager.isCurrent(request.generation)
     }
 
     private func performRequest<T: Decodable>(
@@ -407,7 +431,12 @@ internal class GravityRepository {
 
         logHttpRequest(request: request)
 
-        let (data, response) = try await urlSession.data(for: request)
+        let data: Data
+        let response: URLResponse
+        do { (data, response) = try await urlSession.data(for: request) }
+        catch let error as URLError {
+            throw NetworkError.transportFailure(error, method: method, url: url.absoluteString)
+        }
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NetworkError.invalidResponse
@@ -416,20 +445,20 @@ internal class GravityRepository {
         logHttpResponse(response: httpResponse, data: data, method: method)
 
         guard (200...299).contains(httpResponse.statusCode) else {
-            throw NetworkError.httpError(statusCode: httpResponse.statusCode)
+            throw NetworkError.httpError(statusCode: httpResponse.statusCode, method: method, url: url.absoluteString)
         }
         
         return (data, httpResponse)
     }
 
     private func logHttpRequest(request: URLRequest) {
-        let logMessage = GravityLogger.makeHttpRequestMessage(request: request)
-        GravityLogger.d(prefix: "HTTP", logMessage)
+        let endpoint = ReportSanitizer.sanitizeUrls(request.url?.absoluteString ?? "nil")
+        GravityLogger.d(prefix: "HTTP", "REQUEST: \(endpoint)\nMETHOD: \(request.httpMethod ?? "nil")")
     }
 
     private func logHttpResponse(response: HTTPURLResponse, data: Data, method: String) {
-        let logMessage = GravityLogger.makeHttpResponseMessage(response: response, data: data, method: method)
-        GravityLogger.d(prefix: "HTTP", logMessage)
+        let endpoint = ReportSanitizer.sanitizeUrls(response.url?.absoluteString ?? "nil")
+        GravityLogger.d(prefix: "HTTP", "RESPONSE: \(response.statusCode)\nMETHOD: \(method)\nFROM: \(endpoint)")
     }
 
     private struct VisitRequest: Encodable {
@@ -464,16 +493,37 @@ internal class GravityRepository {
     private struct ByCampaignIdData: ContentRequestData {
         let campaignId: String
         let options: ContentSettings
+        let rules: [RtRule]?
+
+        enum CodingKeys: String, CodingKey {
+            case campaignId
+            case options = "option"
+            case rules
+        }
     }
 
     private struct BySelectorData: ContentRequestData {
         let selector: String
         let options: ContentSettings
+        let rules: [RtRule]?
+
+        enum CodingKeys: String, CodingKey {
+            case selector
+            case options = "option"
+            case rules
+        }
     }
 
     private struct ByGroupData: ContentRequestData {
         let group: String
         let options: ContentSettings
+        let rules: [RtRule]?
+
+        enum CodingKeys: String, CodingKey {
+            case group
+            case options = "option"
+            case rules
+        }
     }
 }
 

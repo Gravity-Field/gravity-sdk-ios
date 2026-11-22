@@ -2,6 +2,68 @@
 
 ## Unreleased
 
+## 1.3.1
+
+- Show one in-app at a time: automatic presentation skips a modal, fullscreen or bottom sheet while another controller is presented over the screen, as in 1.2.0, and skips a snackbar while a controller is presented or any SDK in-app is open; a visible snackbar does not block a modal, fullscreen or bottom sheet.
+
+## 1.3.0
+
+- Expose the chosen campaign’s `delayTime` in NoShow responses and load callbacks for host-owned waiting and rendering; accept fractional numbers and numeric strings (truncated toward zero; decimal strings retain exact precision) for campaign priorities and delays; invalid values are ignored and no longer fail the whole /visit or /event response.
+- Prevent auto-show crashes on negative or very large integer campaign delays; negative delays mean no wait and large delays saturate to the maximum supported sleep; delayed auto-show stops when the screen, user or presentation lock changes, releasing its reservation.
+
+### Choose requests
+
+- Send content settings under `option` in all choose requests.
+- Add recommendation rules (`RtRule`, `RtRuleCondition`, `RtRuleArgument`) as an optional `rules` parameter of `getContentBySelector`, `getContentByCampaignId`, `getContentByGroupSelector`, their `WithDetails` variants and the inline placements, sent in the request item's `rules` field as in Flutter; changing `rules` on a placement reloads its content.
+
+### Error reports
+
+- Keep HTTP diagnostics to method, sanitized endpoint and status; omit request and response bodies and header values.
+- Redact complete Authorization, Proxy-Authorization and X-Authorization values to the end of the line in free-text messages, stack traces and diagnostic fields; preserve following lines.
+- Keep surrounding diagnostics and useful encoded endpoint paths while stripping URL credentials, queries and fragments from generic schemes, URLs nested after opaque prefixes, JSON/partially encoded slash forms and malformed credential ports in linear passes; preserve following prose and exempt only syntactically valid bracketed IPv6 addresses.
+- Deduplicate sanitized diagnostics with stable transport codes and endpoints.
+- Bound backend error reports to ten attempts per rolling minute and suppress identical message/stack reports for a minute after successful delivery; allow failed sends to retry within the budget.
+- Keep error reports usable before session initialization and preserve the current device identity.
+
+### Products grid and presentation
+
+- Send modal, fullscreen and bottom-sheet impressions once per showing, including when the host covers and uncovers the view.
+- Wait for modal dismissal before opening the next step; cancel stale transitions when the user, presentation state or foreground activity changes.
+- Replace the current modal, fullscreen or bottom sheet with the next `open_step` step regardless of `closeOnClick`, matching Flutter; the replaced step sends no close, the showing keeps one visible impression, and one close is tracked when the last step closes.
+- Ignore non-finite dimensions in server styles to prevent invalid layout and product-row rendering crashes.
+- Send close tracking once when modal, fullscreen or bottom-sheet close buttons also trigger the configured dismissal action.
+- Omit modal, fullscreen and bottom-sheet close tracking before the first confirmed content frame, including external UIKit removal.
+- Track modal, fullscreen and bottom-sheet close once when their UIKit host is removed outside `dismissInApp`, preserving SDK dismissal completions.
+- Present a different campaign above an open modal, fullscreen or bottom sheet instead of skipping it; a new opening of a campaign whose in-app is still open is skipped, and `dismissInApp` for a lower in-app also closes those stacked above it, tracking each close once.
+- Add product grids with public `GridSettings`, `Style.gridSettings` and a `gridSettings` parameter in `Style.init`; fall back to legacy `gridColumns` parsed as numeric or `px` dimensions, validating 1–12 before truncating fractional values; use 2 columns and spacing 8 by default.
+- Render square grid cards with `style.padding` and 1–12 columns; invalid settings fall back to valid `gridColumns`, otherwise 2.
+- Accept numeric and `px` strings for dimensions of all elements, including size, padding, margin and corner radius.
+- Send grid product impressions once per slot after at least half of the card is visible inside the scroll viewport.
+- Scroll tall fullscreen and bottom-sheet content within the actual host bounds while preserving sheet drag dismissal.
+- Allow all fullscreen content to extend beneath the home indicator, matching Flutter.
+- Render nothing for product rows and grids without products, including their margin, padding and background, when the products object or its slots are missing or empty.
+- Drag a bottom sheet down from the top of its content without bouncing the nested scroll view.
+
+### User identity
+
+- Add `getUserId` and `setUserIdListener` to read and observe the server user ID.
+- Add `resetUser`, `restoreUserId` and `GravityUserIdError` for explicit identity changes and storage failures.
+- Discard previous-user content after identity changes; reload pending or empty inline content when the page context changes while retaining loads during navigation.
+- Preserve user ID listeners across SDK initialization; reset clears the in-memory identity even if storage removal fails.
+
+### Headless campaign fetching
+
+- Add async `trackViewNoShow` and `triggerEventNoShow` to return campaign content and raw JSON without opening UI or sending client impression events; candidates are tried by descending priority.
+- Add `isFetchContentOnTrack` and `staleContentTimeout` to control NoShow fetching before or after initialization. Settings survive reinitialization, timeout updates affect in-flight requests, and host request options are passed unchanged. Each content candidate uses the current options and content settings.
+
+### Snackbar presentation
+
+- Remove snackbars dismissed before their first visible frame without impression or close tracking; keep successful dismissal results and completion after removal.
+- Pause snackbar and modal impression visibility behind presented controllers or opaque covering views; resume after the content is exposed.
+- Keep attached snackbar and modal impressions valid across normal server UID updates and bind durable delivery to the identity scope at visibility confirmation.
+- Discard pending modal visible impressions after `setUser`, `resetUser` or `restoreUserId` changes the opening identity.
+- Track snackbar visible impressions through the durable outbox after half the content stays visible for one active second; send one impression per showing and avoid duplicate close tracking.
+
 ## 1.2.0
 
 - Add `getContentBySelectorWithDetails` and `getContentByCampaignIdWithDetails`: the model plus the raw JSON of the same response

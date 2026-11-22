@@ -4,6 +4,7 @@ import Foundation
 internal final class InAppPresentation {
     private var isClosing = false
     private var result: Bool?
+    var isOpen: Bool { result == nil && !isClosing }
     private let willClose: () -> Void
     private let performDismiss: (@escaping (Bool) -> Void) -> Void
     private let didDismiss: (Bool) -> Void
@@ -14,6 +15,15 @@ internal final class InAppPresentation {
         self.willClose = willClose
         self.performDismiss = performDismiss
         self.didDismiss = didDismiss
+    }
+
+    /// UIKit may remove the host without invoking an SDK close action.
+    func removedExternally() {
+        guard result == nil, !isClosing else { return }
+        isClosing = true
+        willClose()
+        result = true
+        didDismiss(true)
     }
 
     func close(completion: @escaping (Bool) -> Void = { _ in }) {
@@ -42,6 +52,9 @@ internal final class InAppPresentationRegistry {
         entries[contentId] = Entry(presentation)
     }
 
+    /// Any SDK in-app, including a snackbar, is still open.
+    var containsOpen: Bool { entries.values.contains { $0.presentation?.isOpen == true } }
+
     func remove(_ presentation: InAppPresentation?, contentId: String) {
         if entries[contentId]?.presentation === presentation { entries.removeValue(forKey: contentId) }
     }
@@ -55,3 +68,28 @@ internal final class InAppPresentationRegistry {
         presentation.close(completion: completion)
     }
 }
+
+#if canImport(UIKit)
+import UIKit
+import SwiftUI
+
+/// Observes host removal while leaving SDK-owned dismissal completion in charge.
+internal final class InAppHostingController<Content: View>: UIHostingController<Content> {
+    var onExternalRemoval: (() -> Void)?
+    private var hasAppeared = false
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        hasAppeared = true
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard hasAppeared else { return }
+        if isBeingDismissed || presentingViewController == nil
+            || (presentedViewController == nil && viewIfLoaded?.window == nil) {
+            onExternalRemoval?()
+        }
+    }
+}
+#endif

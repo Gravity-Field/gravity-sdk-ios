@@ -16,8 +16,10 @@ public class GravitySDK {
     internal let productFilter: ProductFilter?
     internal let customFont: UIFont?
     private let inAppPreparation: InAppPreparation?
+    private let presentationTiming: PresentationTiming
     private let presentationRevision = PresentationRevision()
     private let inAppPresentations = InAppPresentationRegistry()
+    internal var campaignDelayTiming = CampaignDelayTiming()
 
     internal init(
         apiKey: String,
@@ -27,8 +29,10 @@ public class GravitySDK {
         productFilter: ProductFilter?,
         uiSettings: UISettings?,
         inAppPreparation: InAppPreparation? = nil,
-        visibleImpressionStore: VisibleImpressionStore? = nil
+        visibleImpressionStore: VisibleImpressionStore? = nil,
+        presentationTiming: PresentationTiming = PresentationTiming()
     ) {
+        self.presentationTiming = presentationTiming
         self.apiKey = apiKey
         self.section = section
         let store = visibleImpressionStore ?? Self.impressionStore(apiKey: apiKey, section: section)
@@ -136,7 +140,10 @@ public class GravitySDK {
     internal static func initialize(_ next: GravitySDK, logLevel: LogLevel = .error) {
         GravityLogger.configure(logLevel)
         let previous = _instance
-        previous?.presentationGate.reset()
+        previous?.presentationGate.scoped {
+            previous?.presentationGate.reset()
+            previous?.repository.sessionManager.invalidate()
+        }
         _instance = next
         let predecessor = deliveryTransition
         deliveryTransition = Task {
@@ -179,13 +186,29 @@ public class GravitySDK {
     internal var user: User? { presentationGate.scoped { _user } }
 
     private func automaticRequest(_ pageContext: PageContext, newScreen: Bool)
-        -> (InAppPresentationGate.Request, User?, UInt64) {
+        -> (InAppPresentationGate.Request, User?, UInt64, SessionManager.Snapshot) {
         presentationGate.scoped {
             if newScreen { presentationRevision.invalidate() }
             return (presentationGate.beginRequest(location: pageContext.location, newScreen: newScreen),
-                    _user, presentationRevision.current)
+                    _user, presentationRevision.current, repository.sessionManager.snapshot(customUser: _user))
         }
     }
+    // These process-wide settings also apply to the pre-initialize placeholder.
+    private static let trackingConfiguration = TrackingConfiguration()
+
+    /// Controls NoShow content fetching; tracking is always sent.
+    public var isFetchContentOnTrack: Bool {
+        get { Self.trackingConfiguration.fetchContent }
+        set { Self.trackingConfiguration.fetchContent = newValue }
+    }
+
+    /// Maximum NoShow request age in seconds; negative values become zero.
+    /// Settings survive initialize(), including values set before initialization.
+    public var staleContentTimeout: TimeInterval {
+        get { Self.trackingConfiguration.timeout }
+        set { Self.trackingConfiguration.timeout = max(0, newValue) }
+    }
+
     private var options = Options()
 
     /// Request options for SDK modules that send their own requests, such as assistant analytics.
@@ -194,8 +217,20 @@ public class GravitySDK {
     private var contentSettings = ContentSettings()
     internal var logListener: GravityLogListener?
     internal var proxyUrl: String?
-    internal var notificationPermissionStatus = NotificationPermissionStatus
-        .unknown
+    private let notificationPermissionLock = NSLock()
+    private var _notificationPermissionStatus = NotificationPermissionStatus.unknown
+    internal var notificationPermissionStatus: NotificationPermissionStatus {
+        get {
+            notificationPermissionLock.lock()
+            defer { notificationPermissionLock.unlock() }
+            return _notificationPermissionStatus
+        }
+        set {
+            notificationPermissionLock.lock()
+            defer { notificationPermissionLock.unlock() }
+            _notificationPermissionStatus = newValue
+        }
+    }
 
     private let presentationLock = NSLock()
     private var _isPresentationLocked = false
@@ -255,6 +290,7 @@ public class GravitySDK {
             if changed {
                 presentationGate.reset()
                 presentationRevision.invalidate()
+                repository.sessionManager.invalidate()
             }
             _user = User(custom: userId, ses: sessionId)
             return changed
@@ -275,6 +311,59 @@ public class GravitySDK {
     private func resetAssistantForNewUser() {
         closeAssistant()
         assistantController.reset()
+    }
+
+    /// The server UID of the anonymous user, independent of `setUser` custom IDs.
+    /// Waits for an anonymous session request already in flight; never starts one.
+    /// Available before initialization. Reading a stored UID does not notify the listener.
+    /// Returns nil if the calling task is cancelled.
+    public func getUserId() async -> String? {
+        await repository.sessionManager.getUserId()
+    }
+
+    /// Observes server UID changes on the main queue, including restore and reset
+    /// (`nil`). Repeated server echoes are silent. Pass `nil` to unsubscribe.
+    /// Registering does not replay the current UID; use `getUserId` to read it.
+    public func setUserIdListener(_ listener: ((String?) -> Void)?) {
+        repository.sessionManager.setListener(listener)
+    }
+
+    /// Clears the anonymous session, custom user and stored UID. The next request
+    /// opens an anonymous session. Throws if storage refuses removal. The session
+    /// and custom user remain cleared; the getter returns nil even if storage
+    /// still contains the previous UID. Reset of a known UID still notifies the listener with nil.
+    /// Pending WRIMP delivery is retained. Available before initialization.
+    public func resetUser() async throws {
+        try presentationGate.scoped {
+            _user = nil
+            presentationGate.reset()
+            presentationRevision.invalidate()
+            try repository.sessionManager.resetUser()
+        }
+    }
+
+    /// Stores a previously obtained server UID, clears the session and custom
+    /// user, and uses that UID on the next request. Surrounding whitespace is
+    /// trimmed before storing. Empty/whitespace-only UIDs throw `invalidUserId`
+    /// without changing identity. Storage errors are thrown after
+    /// clearing the session/custom user; the previous UID remains in use and
+    /// the volatile UserDefaults value is rolled back on a failed write.
+    /// Pending WRIMP delivery is retained. Available before initialization.
+    public func restoreUserId(_ uid: String) async throws {
+        let restored = uid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !restored.isEmpty else {
+            throw GravityUserIdError.invalidUserId
+        }
+        try presentationGate.scoped {
+            _user = nil
+            presentationGate.reset()
+            presentationRevision.invalidate()
+            try repository.sessionManager.restoreUserId(restored)
+        }
+    }
+
+    private func identitySnapshot() -> (User?, UInt64) {
+        presentationGate.scoped { (_user, repository.sessionManager.generation) }
     }
 
     public func setNotificationPermissionStatus(
@@ -332,27 +421,51 @@ public class GravitySDK {
         pageContext: PageContext,
         viewController: UIViewController? = nil
     ) {
-        guard checkInitialized() else { return }
+        trackViewTask(pageContext: pageContext, viewController: viewController)
+    }
 
-        let (request, requestUser, revision) = automaticRequest(pageContext, newScreen: true)
-        Task {
+    /// Automatic tasks must not retain an explicitly supplied host while waiting.
+    private final class AutomaticPresentationTarget {
+        weak var viewController: UIViewController?
+        let wasSupplied: Bool
+
+        init(_ viewController: UIViewController?) {
+            self.viewController = viewController
+            wasSupplied = viewController != nil
+        }
+    }
+
+    @discardableResult
+    internal func trackViewTask(
+        pageContext: PageContext,
+        viewController: UIViewController? = nil
+    ) -> Task<Void, Never>? {
+        guard checkInitialized() else { return nil }
+
+        let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: true)
+        let target = AutomaticPresentationTarget(viewController)
+        return Task {
             do {
                 guard
                     let campaignIdsResponse = await repository.visit(
                         pageContext: pageContext,
                         options: options,
-                        customerUser: requestUser
+                        customerUser: requestUser,
+                        identityGeneration: raisedIdentity.generation,
+                        raisedIdentity: raisedIdentity
                     )
                 else { return }
                 try await handleCampaignIdsResponse(
                     campaignIdsResponse,
                     pageContext,
-                    viewController,
+                    target,
                     request: request,
                     requestUser: requestUser,
-                    revision: revision
+                    revision: revision,
+                    identityGeneration: raisedIdentity.generation
                 )
             } catch {
+                if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
                 GravityLogger.e(Self.TAG, "trackView error:  \(error)")
             }
         }
@@ -363,12 +476,22 @@ public class GravitySDK {
         pageContext: PageContext,
         viewController: UIViewController? = nil
     ) {
-        guard checkInitialized() else { return }
+        triggerEventTask(events: events, pageContext: pageContext, viewController: viewController)
+    }
+
+    @discardableResult
+    internal func triggerEventTask(
+        events: [TriggerEvent],
+        pageContext: PageContext,
+        viewController: UIViewController? = nil
+    ) -> Task<Void, Never>? {
+        guard checkInitialized() else { return nil }
         // The event happened now; events without their own eventTime are sent with it
         let raisedAt = Date()
 
-        let (request, requestUser, revision) = automaticRequest(pageContext, newScreen: false)
-        Task {
+        let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: false)
+        let target = AutomaticPresentationTarget(viewController)
+        return Task {
             do {
                 guard
                     let campaignIdsResponse = await repository.event(
@@ -376,80 +499,200 @@ public class GravitySDK {
                         raisedAt: raisedAt,
                         pageContext: pageContext,
                         options: options,
-                        customerUser: requestUser
+                        customerUser: requestUser,
+                        identityGeneration: raisedIdentity.generation,
+                        raisedIdentity: raisedIdentity
                     )
                 else { return }
                 try await handleCampaignIdsResponse(
                     campaignIdsResponse,
                     pageContext,
-                    viewController,
+                    target,
                     request: request,
                     requestUser: requestUser,
-                    revision: revision
+                    revision: revision,
+                    identityGeneration: raisedIdentity.generation
                 )
             } catch {
+                if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
                 GravityLogger.e(Self.TAG, "triggerEvent error:  \(error)")
             }
         }
     }
 
+    /// Tracks a screen and tries campaigns by descending priority until one has root content.
+    /// Failed content requests are logged and skipped. Only the returned response emits
+    /// ContentLoadEvent callbacks and configured onLoad tracking URLs, as getContent does.
+    /// No UI or impression/visible-impression events are sent automatically.
+    /// Returns immediately after loading; delayTime is the chosen campaign's
+    /// nonnegative delay in milliseconds for the host to wait before rendering.
+    /// The load callback observes the same delay; json remains the raw /choose body.
+    /// Returns nil if tracking fails, no candidate yields content, or the request becomes
+    /// stale or its identity changes; task cancellation throws CancellationError.
+    public func trackViewNoShow(
+        pageContext: PageContext
+    ) async throws -> GravityDataResponse<ContentResponse>? {
+        try await fetchCampaignWithoutPresentation(pageContext: pageContext, events: nil)
+    }
+
+    /// Sends events and resolves content with the same semantics as trackViewNoShow.
+    /// Returns loaded content immediately with the chosen campaign's delayTime in
+    /// milliseconds (zero when absent or negative). The host waits and renders it.
+    public func triggerEventNoShow(
+        events: [TriggerEvent],
+        pageContext: PageContext
+    ) async throws -> GravityDataResponse<ContentResponse>? {
+        try await fetchCampaignWithoutPresentation(pageContext: pageContext, events: events)
+    }
+
+    private struct HeadlessRequest {
+        let user: User?
+        let identity: SessionManager.Snapshot
+        let startedAt: TimeInterval
+        let options: Options
+    }
+
+    private func isHeadlessRequestCurrent(_ request: HeadlessRequest) -> Bool {
+        presentationGate.scoped {
+            Self._instance === self && repository.sessionManager.isCurrent(request.identity.generation)
+                && ProcessInfo.processInfo.systemUptime - request.startedAt <= staleContentTimeout
+        }
+    }
+
+    private func fetchCampaignWithoutPresentation(
+        pageContext: PageContext,
+        events: [TriggerEvent]?
+    ) async throws -> GravityDataResponse<ContentResponse>? {
+        try Task.checkCancellation()
+        guard checkInitialized(), Self._instance === self else { return nil }
+        let raisedAt = Date()
+        let request = presentationGate.scoped {
+            HeadlessRequest(
+                user: _user, identity: repository.sessionManager.snapshot(customUser: _user),
+                startedAt: ProcessInfo.processInfo.systemUptime,
+                options: options
+            )
+        }
+        let response: CampaignIdsResponse?
+        if let events {
+            response = await repository.event(events: events, raisedAt: raisedAt,
+                pageContext: pageContext, options: request.options, customerUser: request.user,
+                raisedIdentity: request.identity)
+        } else {
+            response = await repository.visit(pageContext: pageContext,
+                options: request.options, customerUser: request.user,
+                raisedIdentity: request.identity)
+        }
+        try Task.checkCancellation()
+        guard let response, isFetchContentOnTrack, isHeadlessRequestCurrent(request) else { return nil }
+
+        let campaigns = response.campaigns.enumerated().sorted { lhs, rhs in
+            let left = lhs.element.priority ?? 0
+            let right = rhs.element.priority ?? 0
+            return left == right ? lhs.offset < rhs.offset : left > right
+        }
+        for candidate in campaigns {
+            try Task.checkCancellation()
+            guard isFetchContentOnTrack, isHeadlessRequestCurrent(request) else { return nil }
+            let result = await getContentByCampaignIdWithDetails(
+                candidate.element.campaignId, pageContext,
+                requestUser: request.user, identityGeneration: request.identity.generation,
+                notifyContentLoaded: false
+            )
+            try Task.checkCancellation()
+            guard isHeadlessRequestCurrent(request), isFetchContentOnTrack else { return nil }
+            guard let result,
+                  result.data.data.first?.payload.first?.contents.contains(where: { $0.step == nil }) == true
+            else { continue }
+            let accepted = GravityDataResponse(data: result.data, json: result.json,
+                delayTime: candidate.element.delayTime ?? 0)
+            // Acceptance is final before notifying the host, as in Flutter. Do not
+            // suspend or recheck the deadline after emitting load side effects.
+            for campaign in result.data.data {
+                for payload in campaign.payload {
+                    for content in payload.contents {
+                        contentEventService.sendContentLoaded(content, campaign, delayTime: accepted.delayTime)
+                    }
+                }
+            }
+            return accepted
+        }
+        return nil
+    }
+
+    /// - Parameter rules: Recommendation rules for this request, for example the
+    ///   catalog filters the user applied. `nil` sends no rules.
     public func getContentBySelector(
         selector: String,
-        pageContext: PageContext
+        pageContext: PageContext,
+        rules: [RtRule]? = nil
     ) async -> ContentResponse? {
-        await getContentBySelectorWithDetails(selector: selector, pageContext: pageContext)?.data
+        await getContentBySelectorWithDetails(selector: selector, pageContext: pageContext, rules: rules)?.data
     }
 
     /// Same as `getContentBySelector`, plus the raw JSON of the same response,
-    /// for rendering the content yourself. Does not show anything.
+    /// for rendering the content yourself. Does not show anything. delayTime is 0.
     public func getContentBySelectorWithDetails(
         selector: String,
-        pageContext: PageContext
+        pageContext: PageContext,
+        rules: [RtRule]? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
         guard checkInitialized() else { return nil }
 
+        let (requestUser, identityGeneration) = identitySnapshot()
         guard
             let response = await repository.chooseBySelectorWithDetails(
                 selector: selector,
                 options: options,
                 contentSettings: contentSettings,
-                customerUser: user,
-                pageContext: pageContext
+                customerUser: requestUser,
+                pageContext: pageContext,
+                identityGeneration: identityGeneration,
+                rules: rules
             )
         else { return nil }
 
+        guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         await sendContentLoaded(response.data)
+        guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         return response
     }
 
+    /// - Parameter rules: Recommendation rules for this request. `nil` sends no rules.
     public func getContentByGroupSelector(
         groupSelector: String,
-        pageContext: PageContext
+        pageContext: PageContext,
+        rules: [RtRule]? = nil
     ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
 
+        let (requestUser, identityGeneration) = identitySnapshot()
         guard
             let response = await repository.chooseByGroup(
                 group: groupSelector,
                 options: options,
                 contentSettings: contentSettings,
-                customerUser: user,
-                pageContext: pageContext
+                customerUser: requestUser,
+                pageContext: pageContext,
+                identityGeneration: identityGeneration,
+                rules: rules
             )
         else { return nil }
 
+        guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         await sendContentLoaded(response)
-
+        guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         return response
     }
 
     private func handleCampaignIdsResponse(
         _ response: CampaignIdsResponse,
         _ pageContext: PageContext,
-        _ viewController: UIViewController? = nil,
+        _ target: AutomaticPresentationTarget,
         request: InAppPresentationGate.Request,
         requestUser: User?,
-        revision: UInt64
+        revision: UInt64,
+        identityGeneration: UInt64
     ) async throws {
         guard presentationGate.isCurrent(request), !response.campaigns.isEmpty else { return }
         if let store = visibleImpressionDelivery.store, !(await store.waitUntilLoaded()) {
@@ -459,15 +702,13 @@ public class GravitySDK {
         }
         try Task.checkCancellation()
         guard presentationGate.isCurrent(request) else { return }
-        let targetViewController: UIViewController?
-        if let viewController {
-            targetViewController = viewController
+        weak var targetViewController: UIViewController?
+        if target.wasSupplied {
+            targetViewController = target.viewController
         } else {
             targetViewController = await self.getTopViewController()
         }
-        guard let targetViewController = targetViewController else {
-            return
-        }
+        guard targetViewController != nil else { return }
 
         let sortedByPriority = response.campaigns.sorted {
             $0.priority ?? 0 > $1.priority ?? 0
@@ -482,7 +723,8 @@ public class GravitySDK {
                 let result = await getContentByCampaignId(
                     campaignId.campaignId,
                     pageContext,
-                    requestUser: requestUser
+                    requestUser: requestUser,
+                    identityGeneration: identityGeneration
                 )
             else { continue }
 
@@ -510,13 +752,27 @@ public class GravitySDK {
                 return
             }
 
-            if let delayTime = campaignId.delayTime {
-                try await Task.sleep(
-                    nanoseconds: UInt64(delayTime) * 1_000_000
-                )
+            if let duration = campaignDelayNanoseconds(campaignId.delayTime) {
+                let timing = campaignDelayTiming
+                let sum = timing.now().addingReportingOverflow(duration)
+                let deadline = sum.overflow ? UInt64.max : sum.partialValue
+                while true {
+                    let now = timing.now()
+                    guard now < deadline else { break }
+                    let interval = min(deadline - now, 100_000_000)
+                    try await timing.sleep(interval)
+                    // Invalidated waits release their reservation through defer,
+                    // rather than retaining loaded content for the entire delay.
+                    guard Self._instance === self,
+                          presentationRevision.current == revision,
+                          presentationGate.isCurrent(request), !isPresentationLocked,
+                          repository.sessionManager.isCurrent(identityGeneration),
+                          targetViewController != nil else { return }
+                }
             }
 
-            guard await isViewControllerActive(targetViewController) else {
+            guard let targetViewController,
+                  await isViewControllerActive(targetViewController) else {
                 return
             }
 
@@ -545,9 +801,10 @@ public class GravitySDK {
         reservation: InAppPresentationGate.Reservation? = nil,
         contentIds: [String] = [],
         impressionSession: ModalImpressionSession? = nil,
-        item: Item? = nil
+        item: Item? = nil,
+        isValid: () -> Bool = { true }
     ) async -> Bool {
-        guard canPresent(viewController, revision: revision) else { return false }
+        guard isValid(), canPresent(viewController, revision: revision) else { return false }
 
         guard let prepared = await Self.resolvedContent(content, campaign, preparation: inAppPreparation) else {
             GravityLogger.i(prefix: Self.TAG, "In-app preparation skipped content \(content.contentId)")
@@ -555,10 +812,12 @@ public class GravitySDK {
         }
 
         // Revalidate on the UI actor immediately before presenting, after the asynchronous work.
-        guard canPresent(viewController, revision: revision) else { return false }
+        guard isValid(), canPresent(viewController, revision: revision) else { return false }
         if let reservation {
-            guard !viewController.isBeingPresented,
-                  prepared.deliveryMethod == .snackBar || viewController.presentedViewController == nil else { return false }
+            // One in-app at a time: nothing opens while a controller is presented over the
+            // screen, and a snackbar also waits for any SDK in-app, including a snackbar.
+            guard !viewController.isBeingPresented, viewController.presentedViewController == nil,
+                  prepared.deliveryMethod != .snackBar || !inAppPresentations.containsOpen else { return false }
             return presentationGate.present(reservation, contentIds: contentIds) {
                 self.showBackendContent(viewController, prepared, campaign, impressionSession: impressionSession, item: item)
             }
@@ -799,6 +1058,7 @@ public class GravitySDK {
     @MainActor private func registerInApp(
         _ content: CampaignContent, _ campaign: Campaign,
         impressionSession: ModalImpressionSession? = nil,
+        shouldTrackClose: @escaping () -> Bool = { true },
         performDismiss: @escaping (@escaping (Bool) -> Void) -> Void
     ) -> InAppPresentation {
         weak var registered: InAppPresentation?
@@ -807,41 +1067,52 @@ public class GravitySDK {
         }, performDismiss: performDismiss) { [weak self] success in
             guard let self = self else { return }
             self.inAppPresentations.remove(registered, contentId: content.contentId)
-            if success { self.contentEventService.sendContentClosed(content, campaign) }
+            if success && shouldTrackClose() { self.contentEventService.sendContentClosed(content, campaign) }
+            else { self.presentationGate.closed(contentId: content.contentId) }
         }
         registered = presentation
         inAppPresentations.register(presentation, contentId: content.contentId)
         return presentation
     }
 
+    /// - Parameter rules: Recommendation rules for this request. `nil` sends no rules.
     public func getContentByCampaignId(
         _ campaignId: String,
-        _ pageContext: PageContext
+        _ pageContext: PageContext,
+        rules: [RtRule]? = nil
     ) async -> ContentResponse? {
-        await getContentByCampaignIdWithDetails(campaignId, pageContext)?.data
+        await getContentByCampaignIdWithDetails(campaignId, pageContext, rules: rules)?.data
     }
 
     /// Same as `getContentByCampaignId`, plus the raw JSON of the same response,
-    /// for rendering the content yourself. Does not show anything.
+    /// for rendering the content yourself. Does not show anything. delayTime is 0.
     public func getContentByCampaignIdWithDetails(
         _ campaignId: String,
-        _ pageContext: PageContext
+        _ pageContext: PageContext,
+        rules: [RtRule]? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
-        await getContentByCampaignIdWithDetails(campaignId, pageContext, requestUser: user)
+        let (requestUser, identityGeneration) = identitySnapshot()
+        return await getContentByCampaignIdWithDetails(campaignId, pageContext,
+            requestUser: requestUser, identityGeneration: identityGeneration, rules: rules)
     }
 
     private func getContentByCampaignId(
         _ campaignId: String,
         _ pageContext: PageContext,
-        requestUser: User?
+        requestUser: User?,
+        identityGeneration: UInt64
     ) async -> ContentResponse? {
-        await getContentByCampaignIdWithDetails(campaignId, pageContext, requestUser: requestUser)?.data
+        await getContentByCampaignIdWithDetails(campaignId, pageContext,
+            requestUser: requestUser, identityGeneration: identityGeneration)?.data
     }
 
     private func getContentByCampaignIdWithDetails(
         _ campaignId: String,
         _ pageContext: PageContext,
-        requestUser: User?
+        requestUser: User?,
+        identityGeneration: UInt64,
+        notifyContentLoaded: Bool = true,
+        rules: [RtRule]? = nil
     ) async -> GravityDataResponse<ContentResponse>? {
         guard checkInitialized() else { return nil }
 
@@ -851,11 +1122,15 @@ public class GravitySDK {
                 options: options,
                 contentSettings: contentSettings,
                 customerUser: requestUser,
-                pageContext: pageContext
+                pageContext: pageContext,
+                identityGeneration: identityGeneration,
+                rules: rules
             )
         else { return nil }
 
-        await sendContentLoaded(response.data)
+        guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
+        if notifyContentLoaded { await sendContentLoaded(response.data) }
+        guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         return response
     }
 
@@ -890,8 +1165,9 @@ public class GravitySDK {
         case .modal: showModal(content, campaign, viewController, impressionSession: opening, item: item)
         case .bottomSheet: showBottomSheet(content, campaign, viewController, impressionSession: opening, item: item)
         case .snackBar:
-            guard let template = content.templateSystemName, template != .unknown else { return false }
-            showSnackbar(content, campaign, viewController)
+            guard let template = content.templateSystemName, template != .unknown,
+                  content.variables?.frameUI != nil, viewController.viewIfLoaded?.window != nil else { return false }
+            showSnackbar(content, campaign, viewController, impressionSession: opening)
         case .inline, .unknown: return false
         }
         return true
@@ -900,12 +1176,20 @@ public class GravitySDK {
     @MainActor internal func makeModalImpressionSession(
         _ content: CampaignContent, _ campaign: Campaign
     ) -> ModalImpressionSession {
-        let scope = presentationGate.scoped { impressionScope }
+        let identityGeneration = presentationGate.scoped { repository.sessionManager.generation }
         let openingId = UUID()
         return ModalImpressionSession(confirm: { [self] in
-            contentEventService.sendModalVisibleImpression(content, campaign, sdk: self,
-                openingId: openingId, scope: scope)
-        }, release: { [weak self] in self?.presentationGate.closed(contentId: content.contentId) })
+            presentationGate.scoped {
+                guard repository.sessionManager.isCurrent(identityGeneration) else { return false }
+                return contentEventService.sendModalVisibleImpression(content, campaign, sdk: self,
+                    openingId: openingId, scope: impressionScope)
+            }
+        }, release: { [weak self] in self?.presentationGate.closed(contentId: content.contentId) }, valid: { [weak self] in
+            guard let self else { return false }
+            return self.presentationGate.scoped {
+                self.repository.sessionManager.isCurrent(identityGeneration)
+            }
+        })
     }
 
     @MainActor private func showFullScreen(
@@ -916,7 +1200,10 @@ public class GravitySDK {
         item: Item? = nil
     ) {
         weak var presentedController: UIViewController?
-        let presentation = registerInApp(content, campaign, impressionSession: impressionSession) { complete in
+        // The next step continues this showing: replacing the current step is not a close.
+        var replacedByStep = false
+        let presentation = registerInApp(content, campaign, impressionSession: impressionSession,
+            shouldTrackClose: { impressionSession.hasFired && !replacedByStep }) { complete in
             guard let controller = presentedController, controller.presentingViewController != nil else {
                 complete(false); return
             }
@@ -937,13 +1224,21 @@ public class GravitySDK {
                     campaign: campaign,
                     viewController: viewController,
                     impressionSession: impressionSession,
+                    dismissForStep: { complete in
+                        replacedByStep = true
+                        presentation.close { closed in
+                            if !closed { replacedByStep = false }
+                            complete(closed)
+                        }
+                    },
                     dismissCallback: dismiss
                 )
             },
             item: item
         )
 
-        let hostingController = UIHostingController(rootView: fullScreenView)
+        let hostingController = InAppHostingController(rootView: fullScreenView)
+        hostingController.onExternalRemoval = { presentation.removedExternally() }
         presentedController = hostingController
         hostingController.modalPresentationStyle = .fullScreen
 
@@ -958,7 +1253,10 @@ public class GravitySDK {
         item: Item? = nil
     ) {
         weak var presentedController: UIViewController?
-        let presentation = registerInApp(content, campaign, impressionSession: impressionSession) { complete in
+        // The next step continues this showing: replacing the current step is not a close.
+        var replacedByStep = false
+        let presentation = registerInApp(content, campaign, impressionSession: impressionSession,
+            shouldTrackClose: { impressionSession.hasFired && !replacedByStep }) { complete in
             guard let controller = presentedController, controller.presentingViewController != nil else {
                 complete(false); return
             }
@@ -979,6 +1277,13 @@ public class GravitySDK {
                     campaign: campaign,
                     viewController: viewController,
                     impressionSession: impressionSession,
+                    dismissForStep: { complete in
+                        replacedByStep = true
+                        presentation.close { closed in
+                            if !closed { replacedByStep = false }
+                            complete(closed)
+                        }
+                    },
                     dismissCallback: dismiss
                 )
             },
@@ -986,7 +1291,8 @@ public class GravitySDK {
             item: item
         )
 
-        let hostingController = UIHostingController(rootView: modalView)
+        let hostingController = InAppHostingController(rootView: modalView)
+        hostingController.onExternalRemoval = { presentation.removedExternally() }
         presentedController = hostingController
         hostingController.modalPresentationStyle = .overFullScreen
         hostingController.modalTransitionStyle = .crossDissolve
@@ -1006,7 +1312,10 @@ public class GravitySDK {
         weak var presentedController: UIViewController?
         var animationFinished = false
         var pendingCompletion: ((Bool) -> Void)?
-        let presentation = registerInApp(content, campaign, impressionSession: impressionSession) { complete in
+        // The next step continues this showing: replacing the current step is not a close.
+        var replacedByStep = false
+        let presentation = registerInApp(content, campaign, impressionSession: impressionSession,
+            shouldTrackClose: { impressionSession.hasFired && !replacedByStep }) { complete in
             guard let controller = presentedController, controller.presentingViewController != nil else {
                 complete(false); return
             }
@@ -1044,6 +1353,13 @@ public class GravitySDK {
                     campaign: campaign,
                     viewController: viewController,
                     impressionSession: impressionSession,
+                    dismissForStep: { complete in
+                        replacedByStep = true
+                        presentation.close { closed in
+                            if !closed { replacedByStep = false }
+                            complete(closed)
+                        }
+                    },
                     dismissCallback: { presentation.close() }
                 )
             },
@@ -1051,7 +1367,8 @@ public class GravitySDK {
             item: item
         )
 
-        let hostingController = UIHostingController(rootView: fullScreenView)
+        let hostingController = InAppHostingController(rootView: fullScreenView)
+        hostingController.onExternalRemoval = { presentation.removedExternally() }
         presentedController = hostingController
         hostingController.modalPresentationStyle = .overFullScreen
         hostingController.view.backgroundColor = .clear
@@ -1062,7 +1379,8 @@ public class GravitySDK {
     @MainActor private func showSnackbar(
         _ content: CampaignContent,
         _ campaign: Campaign,
-        _ viewController: UIViewController
+        _ viewController: UIViewController,
+        impressionSession: ModalImpressionSession
     ) {
         let template = content.templateSystemName
         if template == nil || template == TemplateSystemName.unknown { return }
@@ -1070,7 +1388,9 @@ public class GravitySDK {
         weak var weakHostingController:
             UIHostingController<GravitySnackbarContent>?
 
-        let presentation = registerInApp(content, campaign) { complete in
+        var hasAppeared = false
+        let presentation = registerInApp(content, campaign, impressionSession: impressionSession,
+            shouldTrackClose: { hasAppeared }) { complete in
             guard let hostingController = weakHostingController,
                   hostingController.view.superview != nil else { complete(false); return }
             hostingController.willMove(toParent: nil)
@@ -1085,12 +1405,18 @@ public class GravitySDK {
         let snackbarView = GravitySnackbarContent(
             content: content,
             campaign: campaign,
+            impressionSession: impressionSession,
+            visibilityClock: presentationTiming.now,
+            onImpression: { hasAppeared = true },
             onClickCallback: { onClickModel in
+                guard presentation.isOpen else { return }
                 self.onClickHandler(
                     onClickModel: onClickModel,
                     content: content,
                     campaign: campaign,
                     viewController: viewController,
+                    impressionSession: impressionSession,
+                    closeTrackedOnDismiss: true,
                     dismissCallback: dismiss
                 )
             },
@@ -1131,14 +1457,20 @@ public class GravitySDK {
         campaign: Campaign,
         viewController: UIViewController,
         impressionSession: ModalImpressionSession? = nil,
+        closeTrackedOnDismiss: Bool = false,
+        dismissForStep: ((@escaping (Bool) -> Void) -> Void)? = nil,
         dismissCallback: (() -> Void)? = nil
     ) {
         let action = onClickModel.action
         let closeOnClick = onClickModel.closeOnClick
 
-        trackEngagementEvent(action, content.events)
+        let tracksCloseOnDismiss = closeTrackedOnDismiss || (dismissCallback != nil
+            && [.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod))
+        if !(tracksCloseOnDismiss && action == .close && content.variables?.onClose?.action == .close) {
+            trackEngagementEvent(action, content.events)
+        }
 
-        if action != .close && closeOnClick {
+        if action != .close && closeOnClick && !(action == .openStep && dismissForStep != nil) {
             dismissCallback?()
         }
 
@@ -1219,7 +1551,10 @@ public class GravitySDK {
                 let targetContent = campaign.payload.first?.contents.first(
                     where: { $0.step == nextStep }
                 )
-            else { return }
+            else {
+                if closeOnClick, dismissForStep != nil { dismissCallback?() }
+                return
+            }
 
             let item: Item?
             if let itemId = onClickModel.itemId {
@@ -1229,6 +1564,7 @@ public class GravitySDK {
             }
 
             if isPresentationLocked || lockPresentationByAssistant {
+                if closeOnClick, dismissForStep != nil { dismissCallback?() }
                 GravityLogger.i(
                     prefix: Self.TAG,
                     "Presentation is locked, skipped content for campaign \(campaign.payload.first?.campaignId ?? "unknown")"
@@ -1238,6 +1574,29 @@ public class GravitySDK {
 
             let revision = presentationRevision.current
             Task { @MainActor in
+                if let dismissForStep {
+                    // The next step always replaces the current modal, fullscreen or sheet,
+                    // whatever closeOnClick says. The sheet closes asynchronously before UIKit removes its host.
+                    // Keep the opening session, but never present from a stale transition.
+                    var interrupted = UIApplication.shared.applicationState != .active
+                    let observer = NotificationCenter.default.addObserver(
+                        forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+                    ) { _ in interrupted = true }
+                    defer { NotificationCenter.default.removeObserver(observer) }
+                    let dismissed = await withCheckedContinuation { continuation in
+                        dismissForStep { continuation.resume(returning: $0) }
+                    }
+                    guard dismissed, viewController.presentedViewController == nil else { return }
+                    await self.prepareAndShowBackendContent(
+                        viewController, targetContent, campaign, revision: revision,
+                        impressionSession: impressionSession, item: item,
+                        isValid: {
+                            !interrupted && UIApplication.shared.applicationState == .active
+                                && (impressionSession?.isValid ?? true)
+                        }
+                    )
+                    return
+                }
                 await self.prepareAndShowBackendContent(
                     viewController,
                     targetContent,
@@ -1311,4 +1670,15 @@ public class GravitySDK {
         }
         return true
     }
+}
+
+/// Converts a campaign delay in milliseconds for Task.sleep. Missing, zero and
+/// negative delays mean no wait; positive values saturate to the maximum supported
+/// sleep (Int64.max ns). Older supported iOS runtimes return immediately for larger
+/// nanosecond durations, so even nonoverflowing UInt64 values must be capped.
+internal func campaignDelayNanoseconds(_ delayTime: Int?) -> UInt64? {
+    guard let delayTime, delayTime > 0 else { return nil }
+    let (nanoseconds, overflow) = UInt64(delayTime).multipliedReportingOverflow(by: 1_000_000)
+    let cap = UInt64(Int64.max)
+    return overflow ? cap : min(nanoseconds, cap)
 }
