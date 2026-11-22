@@ -140,12 +140,12 @@ struct ContentView: View {
                     showReviewPromptTestConsole = true
                 }
 
-                Button("Assistant demo") {
-                    showAssistantDemo = true
-                }
-                
                 NavigationLink("Products grid") {
                     ProductsGridExampleView()
+                }
+
+                Button("Assistant demo") {
+                    showAssistantDemo = true
                 }
 
                 GravityInlineSwiftUIView(

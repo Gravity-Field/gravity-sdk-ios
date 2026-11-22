@@ -109,7 +109,7 @@ internal final class AssistantRepository {
                 return failure(.invalidResponse, "no http response")
             }
 
-            logHttpResponse(response: httpResponse, data: data, method: "POST")
+            logHttpResponse(response: httpResponse, method: "POST")
 
             let status = httpResponse.statusCode
             guard (200...299).contains(status) else {
@@ -123,9 +123,9 @@ internal final class AssistantRepository {
             return .failure(.network)
         } catch let error as URLError {
             let code: AssistantErrorCode = error.code == .timedOut ? .timeout : .network
-            return failure(code, error.localizedDescription)
+            return failure(code, "URLError \(error.code.rawValue)")
         } catch {
-            return failure(.invalidResponse, error.localizedDescription)
+            return failure(.invalidResponse, String(describing: type(of: error)))
         }
     }
 
@@ -150,13 +150,13 @@ internal final class AssistantRepository {
     }
 
     private func logHttpRequest(request: URLRequest) {
-        let logMessage = GravityLogger.makeHttpRequestMessage(request: request)
-        GravityLogger.d(prefix: "HTTP", logMessage)
+        let endpoint = ReportSanitizer.sanitizeUrls(request.url?.absoluteString ?? "nil")
+        GravityLogger.d(prefix: "HTTP", "REQUEST: \(endpoint)\nMETHOD: \(request.httpMethod ?? "nil")")
     }
 
-    private func logHttpResponse(response: HTTPURLResponse, data: Data, method: String) {
-        let logMessage = GravityLogger.makeHttpResponseMessage(response: response, data: data, method: method)
-        GravityLogger.d(prefix: "HTTP", logMessage)
+    private func logHttpResponse(response: HTTPURLResponse, method: String) {
+        let endpoint = ReportSanitizer.sanitizeUrls(response.url?.absoluteString ?? "nil")
+        GravityLogger.d(prefix: "HTTP", "RESPONSE: \(response.statusCode)\nMETHOD: \(method)\nFROM: \(endpoint)")
     }
 
     private func failure(_ code: AssistantErrorCode, _ reason: String?) -> ShoppingGenerateOutcome {

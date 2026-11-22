@@ -17,8 +17,11 @@ internal struct AssistantDialogContext {
     /// Campaign of the start screen, reported in dialog analytics.
     let campaignId: String?
 
-    /// User on whose behalf dialog events are sent, with the canonical `uid`.
-    let eventUser: User
+    /// User set with `setUser` when the assistant was prepared.
+    let customUser: User?
+
+    /// Identity that dialog events are attributed to, even after the user changes.
+    let identity: SessionManager.Snapshot
 }
 
 /// Result of the latest successful preparation: the start screen and the context for the next dialog.
@@ -191,7 +194,8 @@ internal final class AssistantController: ObservableObject {
         guard let context = dialogContext ?? openContext ?? config?.context else { return nil }
         return AssistantEventScope(
             pageContext: context.pageContext,
-            customerUser: context.eventUser,
+            customUser: context.customUser,
+            identity: context.identity,
             campaignId: context.campaignId,
             threadId: threadId
         )
@@ -450,7 +454,8 @@ internal final class AssistantController: ObservableObject {
         timeoutMillis: Int64,
         options: Options,
         contentSettings: ContentSettings,
-        customerUser: User?
+        customUser: User?,
+        identity: SessionManager.Snapshot
     ) async -> AssistantPrepareResult {
         if assistantSelector.trimmingCharacters(in: .whitespaces).isEmpty {
             return invalidConfiguration("assistantSelector is blank")
@@ -478,7 +483,7 @@ internal final class AssistantController: ObservableObject {
         func finish(_ result: () -> AssistantPrepareResult) -> AssistantPrepareResult {
             if let stale = outdated(myGeneration, myResets) { return stale }
             let value = result()
-            reportPrepareFailure(value, pageContext: pageContext, customerUser: customerUser)
+            reportPrepareFailure(value, pageContext: pageContext, customUser: customUser, identity: identity)
             return value
         }
 
@@ -489,8 +494,9 @@ internal final class AssistantController: ObservableObject {
                 selector: assistantSelector,
                 options: options,
                 contentSettings: contentSettings,
-                customerUser: customerUser,
-                pageContext: pageContext
+                customerUser: customUser,
+                pageContext: pageContext,
+                identityGeneration: identity.generation
             )
         }
 
@@ -538,9 +544,8 @@ internal final class AssistantController: ObservableObject {
             return finish { .unavailable(.disabled) }
         }
 
-        let knownUser = repository.userForRequest(customerUser)
         let responseUid = response.user?.uid
-        let knownUid = knownUser.uid
+        let knownUid = repository.userForRequest(customUser).uid
         let uid = (responseUid?.isEmpty == false ? responseUid : nil)
             ?? (knownUid?.isEmpty == false ? knownUid : nil)
         guard let uid else {
@@ -571,11 +576,8 @@ internal final class AssistantController: ObservableObject {
                 uid: uid,
                 pageContext: pageContext,
                 campaignId: campaignId,
-                eventUser: User(
-                    uid: uid,
-                    custom: customerUser?.custom,
-                    ses: customerUser?.ses ?? response.user?.ses ?? knownUser.ses
-                )
+                customUser: customUser,
+                identity: identity
             )
         )
 
@@ -590,7 +592,8 @@ internal final class AssistantController: ObservableObject {
     private func reportPrepareFailure(
         _ result: AssistantPrepareResult,
         pageContext: PageContext,
-        customerUser: User?
+        customUser: User?,
+        identity: SessionManager.Snapshot
     ) {
         guard case .failure = result else { return }
 
@@ -602,7 +605,8 @@ internal final class AssistantController: ObservableObject {
             .error,
             scope: AssistantEventScope(
                 pageContext: pageContext,
-                customerUser: customerUser,
+                customUser: customUser,
+                identity: identity,
                 campaignId: nil,
                 threadId: nil
             )

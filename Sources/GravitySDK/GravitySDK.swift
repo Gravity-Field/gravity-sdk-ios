@@ -333,13 +333,18 @@ public class GravitySDK {
     /// and custom user remain cleared; the getter returns nil even if storage
     /// still contains the previous UID. Reset of a known UID still notifies the listener with nil.
     /// Pending WRIMP delivery is retained. Available before initialization.
+    /// Closes the chat and resets the assistant, as `setUser` does, even if storage throws.
     public func resetUser() async throws {
-        try presentationGate.scoped {
-            _user = nil
-            presentationGate.reset()
-            presentationRevision.invalidate()
-            try repository.sessionManager.resetUser()
+        let change = Result<Void, Error> {
+            try presentationGate.scoped {
+                _user = nil
+                presentationGate.reset()
+                presentationRevision.invalidate()
+                try repository.sessionManager.resetUser()
+            }
         }
+        await MainActor.run { resetAssistantForNewUser() }
+        try change.get()
     }
 
     /// Stores a previously obtained server UID, clears the session and custom
@@ -349,17 +354,22 @@ public class GravitySDK {
     /// clearing the session/custom user; the previous UID remains in use and
     /// the volatile UserDefaults value is rolled back on a failed write.
     /// Pending WRIMP delivery is retained. Available before initialization.
+    /// Closes the chat and resets the assistant, as `setUser` does, even if storage throws.
     public func restoreUserId(_ uid: String) async throws {
         let restored = uid.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !restored.isEmpty else {
             throw GravityUserIdError.invalidUserId
         }
-        try presentationGate.scoped {
-            _user = nil
-            presentationGate.reset()
-            presentationRevision.invalidate()
-            try repository.sessionManager.restoreUserId(restored)
+        let change = Result<Void, Error> {
+            try presentationGate.scoped {
+                _user = nil
+                presentationGate.reset()
+                presentationRevision.invalidate()
+                try repository.sessionManager.restoreUserId(restored)
+            }
         }
+        await MainActor.run { resetAssistantForNewUser() }
+        try change.get()
     }
 
     private func identitySnapshot() -> (User?, UInt64) {
@@ -765,7 +775,8 @@ public class GravitySDK {
                     // rather than retaining loaded content for the entire delay.
                     guard Self._instance === self,
                           presentationRevision.current == revision,
-                          presentationGate.isCurrent(request), !isPresentationLocked,
+                          presentationGate.isCurrent(request),
+                          !isPresentationLocked, !lockPresentationByAssistant,
                           repository.sessionManager.isCurrent(identityGeneration),
                           targetViewController != nil else { return }
                 }
@@ -875,13 +886,17 @@ public class GravitySDK {
             ))
         }
 
+        let (customUser, identity) = presentationGate.scoped {
+            (_user, repository.sessionManager.snapshot(customUser: _user))
+        }
         return await assistantController.prepare(
             assistantSelector: assistantSelector,
             pageContext: pageContext,
             timeoutMillis: timeoutMillis,
             options: options,
             contentSettings: contentSettings,
-            customerUser: user
+            customUser: customUser,
+            identity: identity
         )
     }
 

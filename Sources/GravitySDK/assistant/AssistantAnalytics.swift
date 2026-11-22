@@ -29,7 +29,8 @@ internal enum AssistantLifecycleEvent: String {
 /// Snapshot of the page, customer and campaign an event belongs to, taken when the event occurs.
 internal struct AssistantEventScope {
     let pageContext: PageContext
-    let customerUser: User?
+    let customUser: User?
+    let identity: SessionManager.Snapshot
     let campaignId: String?
     let threadId: String?
 }
@@ -54,9 +55,6 @@ internal final class AssistantAnalytics {
         let raisedAt = Date()
         let options = GravitySDK.instance.currentOptions
 
-        // Resolve the anonymous user now: by send time prefs may already hold another user.
-        let customerUser = scope.customerUser ?? repository.userForRequest(nil)
-
         var props: [String: String] = [:]
         if let threadId = scope.threadId { props["threadId"] = threadId }
         if let messageId { props["messageId"] = messageId }
@@ -74,7 +72,8 @@ internal final class AssistantAnalytics {
                 raisedAt: raisedAt,
                 pageContext: scope.pageContext,
                 options: options,
-                customerUser: customerUser
+                customerUser: scope.customUser,
+                raisedIdentity: scope.identity
             )
 
             let outcome = response != nil ? "sent" : "failed"
