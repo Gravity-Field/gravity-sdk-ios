@@ -263,7 +263,7 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "chooseByCampaignIdWithDetails failed", error)
+            logChooseFailure(error, operation: "chooseByCampaignIdWithDetails", target: "campaignId \(campaignId)")
             return nil
         }
     }
@@ -310,7 +310,7 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "chooseBySelectorWithDetails failed", error)
+            logChooseFailure(error, operation: "chooseBySelectorWithDetails", target: "selector \(selector)")
             return nil
         }
     }
@@ -356,8 +356,17 @@ internal class GravityRepository {
             return nil
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
-            GravityLogger.e(Self.TAG, "chooseByGroup failed", error)
+            logChooseFailure(error, operation: "chooseByGroup", target: "group \(group)")
             return nil
+        }
+    }
+
+    /// A missing campaign is an expected lookup result, logged locally without a report.
+    private func logChooseFailure(_ error: Error, operation: String, target: String) {
+        if case NetworkError.httpError(404, _, _) = error {
+            GravityLogger.i(prefix: Self.TAG, "No campaign for \(target) (HTTP 404)")
+        } else {
+            GravityLogger.e(Self.TAG, "\(operation) failed", error)
         }
     }
 

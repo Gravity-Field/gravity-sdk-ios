@@ -102,6 +102,68 @@ final class SentryReportRulesWireTests: XCTestCase {
         XCTAssertEqual(sent(reports, server), [])
     }
 
+    func testChoose404LogsCampaignMissAtInfoForEveryLookup() async throws {
+        let fixture = TemporarySDKFixture()
+        let server = try await startServer(fixture)
+        defer { server.stop() }
+        server.setResponseHandler { _ in .init(json: [:], status: 404) }
+        let sdk = GravitySDK.instance
+        sdk.setUser(userId: "known", sessionId: "known-session")
+        let savedLevel = GravityLogger.logLevel
+        GravityLogger.configure(.info)
+        defer { GravityLogger.configure(savedLevel); sdk.setLogListener(nil) }
+        let logs = TestRequestRecorder<(LogLevel, String)>()
+        sdk.setLogListener { level, message in logs.append((level, message)) }
+        let repository = GravityRepository.instance
+        let selector = await repository.chooseBySelectorWithDetails(selector: "missing-selector", options: Options(),
+            contentSettings: ContentSettings(), pageContext: page)
+        let campaign = await repository.chooseByCampaignIdWithDetails(campaignId: "missing-campaign", options: Options(),
+            contentSettings: ContentSettings(), pageContext: page)
+        let group = await repository.chooseByGroup(group: "missing-group", options: Options(),
+            contentSettings: ContentSettings(), pageContext: page)
+        XCTAssertNil(selector)
+        XCTAssertNil(campaign)
+        XCTAssertNil(group)
+        let recorded = logs.values
+        XCTAssertEqual(recorded.map { $0.0 }, [.info, .info, .info])
+        XCTAssertEqual(recorded.map { $0.1 }, [
+            "[Repository] No campaign for selector missing-selector (HTTP 404)",
+            "[Repository] No campaign for campaignId missing-campaign (HTTP 404)",
+            "[Repository] No campaign for group missing-group (HTTP 404)",
+        ])
+    }
+
+    func testChooseNon404FailureRemainsAnErrorForEveryLookup() async throws {
+        let fixture = TemporarySDKFixture()
+        let server = try await startServer(fixture)
+        defer { server.stop() }
+        server.setResponseHandler { _ in .init(json: [:], status: 503) }
+        let sdk = GravitySDK.instance
+        sdk.setUser(userId: "known", sessionId: "known-session")
+        let savedLevel = GravityLogger.logLevel
+        GravityLogger.configure(.info)
+        defer { GravityLogger.configure(savedLevel); sdk.setLogListener(nil) }
+        let logs = TestRequestRecorder<(LogLevel, String)>()
+        sdk.setLogListener { level, message in logs.append((level, message)) }
+        let reports = GuardedReports()
+        defer { reports.stop() }
+        let repository = GravityRepository.instance
+        let selector = await repository.chooseBySelectorWithDetails(selector: "s", options: Options(),
+            contentSettings: ContentSettings(), pageContext: page)
+        let campaign = await repository.chooseByCampaignIdWithDetails(campaignId: "c", options: Options(),
+            contentSettings: ContentSettings(), pageContext: page)
+        let group = await repository.chooseByGroup(group: "g", options: Options(),
+            contentSettings: ContentSettings(), pageContext: page)
+        XCTAssertNil(selector)
+        XCTAssertNil(campaign)
+        XCTAssertNil(group)
+        let failures = logs.values.filter { $0.1.hasPrefix("[Repository] choose") }
+        XCTAssertEqual(failures.map { $0.0 }, [.error, .error, .error])
+        XCTAssertTrue(failures.allSatisfy { $0.1.contains("-> 503") })
+        XCTAssertFalse(logs.values.contains { $0.1.hasPrefix("[Repository] No campaign") })
+        await settle(reports)
+    }
+
     func testTlsFailureReportsOneWarningPerLaunch() async throws {
         let fixture = TemporarySDKFixture()
         let server = try await startServer(fixture)
