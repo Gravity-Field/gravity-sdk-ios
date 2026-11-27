@@ -12,11 +12,9 @@ final class EventRetryAfterTests: XCTestCase {
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        ReportOnceFlag.configuration.resetForTests()
     }
 
     override func tearDownWithError() throws {
-        ReportOnceFlag.configuration.resetForTests()
         try? FileManager.default.removeItem(at: root)
     }
 

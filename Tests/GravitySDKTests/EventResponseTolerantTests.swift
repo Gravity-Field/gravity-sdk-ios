@@ -2,22 +2,13 @@ import XCTest
 @testable import GravitySDK
 
 /// Design row 8 (N5): any 2xx answer to `/event` is a delivery. A body that cannot be read
-/// whole sends one `[EventQueue] Event response unreadable` warning per launch (its length and
-/// decoding error type only) and nothing else; an empty body (a 204) sends nothing. The
+/// whole sends an `[EventQueue] Event response unreadable` warning at most once per launch;
+/// an undelivered warning may repeat (its length and decoding error type only). An empty
+/// body (a 204) sends nothing. The
 /// `Content-Type` of the answer is not checked.
 final class EventResponseTolerantTests: XCTestCase {
     private let page = PageContext(type: .other, data: [], location: "/tolerant")
     private let warning = "[EventQueue] Event response unreadable"
-
-    override func setUp() {
-        super.setUp()
-        ReportOnceFlag.unreadableResponse.resetForTests()
-    }
-
-    override func tearDown() {
-        ReportOnceFlag.unreadableResponse.resetForTests()
-        super.tearDown()
-    }
 
     /// An SDK whose queue reports through its own repository to `server`'s `/error`.
     private func reportingSDK(_ fixture: TemporarySDKFixture, server: RecordingServer) async -> GravitySDK {
@@ -73,7 +64,7 @@ final class EventResponseTolerantTests: XCTestCase {
         let raw = String(decoding: reports.first?.rawBody ?? Data(), as: UTF8.self)
         XCTAssertFalse(raw.contains("SECRET"))
         XCTAssertFalse(logs.values.contains { $0.contains("event failed") }, "\(logs.values)")
-        XCTAssertEqual(logs.values.filter { $0.hasPrefix(warning) }.count, 1, "one local warning per launch")
+        XCTAssertEqual(logs.values.filter { $0.hasPrefix(warning) }.count, 2, "each unreadable answer is logged locally")
         XCTAssertFalse(logs.values.contains { $0.contains("SECRET") })
         await sdk.offlineEventQueue.stop()
     }
@@ -239,8 +230,8 @@ extension EventResponseTolerantTests {
     }
 
     /// The first unreadable answer comes to an online `event()`, the second to a queued event:
-    /// the two paths share the one warning per launch.
-    func testUnreadableResponseWarnsOncePerLaunchAcrossPaths() async throws {
+    /// both occurrences reach the reporter, which decides whether to retry or deduplicate.
+    func testUnreadableResponseReportsReachTheRepositoryAcrossPaths() async throws {
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()
         await sdk.offlineEventQueue.stop()
@@ -258,10 +249,10 @@ extension EventResponseTolerantTests {
             pageContext: page, options: Options(), customerUser: nil)
         XCTAssertNil(response)
         XCTAssertEqual(online.reports, [.unreadableResponse(length: 6, error: "DecodingError.dataCorrupted")],
-                       "control: the online answer took the warning")
+                       "control: the online answer reported the warning")
         await sdk.offlineEventQueue.stop()
         let second = try await deliverOne(answer: .init(json: [:], rawBody: Data("nope".utf8)))
-        XCTAssertEqual(second.reports, [], "one unreadable-response warning per launch")
+        XCTAssertEqual(second.reports, [.unreadableResponse(length: 4, error: "DecodingError.dataCorrupted")])
         XCTAssertEqual(second.pending, 0)
     }
 

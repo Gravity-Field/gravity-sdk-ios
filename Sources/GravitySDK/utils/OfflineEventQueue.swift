@@ -139,10 +139,9 @@ internal actor OfflineEventQueue {
     private var storageRetryAt: TimeInterval = 0
     /// Elements of a newer schema, kept as read and written back by every write but `clear()`.
     private var preserved: [Any] = []
-    /// Lost entries are reported once per queue instance (row 22).
+    /// Lost entries are reported once per queue instance (row 22). This load-time diagnostic
+    /// has no later trigger: if its delivery fails or is rate-limited, the report is lost.
     private var unreadableReported = false
-    /// A body over `maxPersistedBodyBytes` is reported once per queue instance (row 12).
-    private var tooLargeReported = false
     private var namespacesSwept = false
     /// Expired and overflowing entries already removed in memory, reported once the disk has it.
     private var unreportedExpired = 0
@@ -209,9 +208,9 @@ internal actor OfflineEventQueue {
 
     nonisolated func generationToken() -> UInt64 { epoch.read() }
 
-    /// An unreadable 2xx answer to an online or a queued `/event`: one report per launch.
+    /// An unreadable 2xx answer to an online or a queued `/event`: the repository admits the
+    /// type at most once per launch; an undelivered report may be repeated by a later answer.
     nonisolated func reportUnreadableResponse(length: Int, error: String) {
-        guard ReportOnceFlag.unreadableResponse.claim() else { return }
         report(.unreadableResponse(length: length, error: error))
     }
     nonisolated func configurationToken() -> UInt64 { configurationEpoch.read() }
@@ -405,10 +404,10 @@ internal actor OfflineEventQueue {
 
     /// Writes a new event to disk and holds it out of the queue's passes for its online send.
     /// It is not written, and gets one online attempt only, while the queue is off or when its
-    /// body is over `maxPersistedBodyBytes` (one `.bodyTooLarge` per queue instance). When the
-    /// write is refused, or the storage backs off after a failure (the disk is not tried before
-    /// a send that may well succeed), it gets one online attempt and, if that fails, one more
-    /// write (row 20).
+    /// body is over `maxPersistedBodyBytes` (`.bodyTooLarge` at most once per launch under the
+    /// repository's limiter; an undelivered report may repeat). When the write is refused, or
+    /// the storage backs off after a failure (the disk is not tried before a send that may
+    /// well succeed), it gets one online attempt and, if that fails, one more write (row 20).
     func reserve(body: Data, generation: UInt64, identity: EventIdentityLifetime.Snapshot? = nil) -> Reservation? {
         guard !Task.isCancelled, generation == generationToken() else { return nil }
         var entry = Entry(id: UUID(), createdAt: now(), body: body)
@@ -418,7 +417,7 @@ internal actor OfflineEventQueue {
         var retryWrite = false
         if persisted {
             if !Self.fitsOnDisk(body) {
-                bodyTooLarge()
+                report(.bodyTooLarge)
                 persisted = false
             } else {
                 guard Self.validBody(body) else { return nil }
@@ -465,18 +464,12 @@ internal actor OfflineEventQueue {
     /// queue now; a refused write is reported once per type as usual.
     private func writeAgain(_ entry: Entry, generation: UInt64, process: UUID) -> Bool {
         guard generation == generationToken(), settings().enabled else { return false }
-        guard Self.fitsOnDisk(entry.body) else { bodyTooLarge(); return false }
+        guard Self.fitsOnDisk(entry.body) else { report(.bodyTooLarge); return false }
         do { try persistNew(entry, force: true) }
         catch { log("Event could not be written after its online attempt"); return false }
         guard entries.contains(where: { $0.id == entry.id }) else { return false }
         processLifetimes[entry.id] = process
         return true
-    }
-
-    private func bodyTooLarge() {
-        guard !tooLargeReported else { return }
-        tooLargeReported = true
-        report(.bodyTooLarge)
     }
 
     /// The body is measured in bytes: UTF-8 JSON, as sent.
@@ -854,8 +847,9 @@ internal actor OfflineEventQueue {
                 return AttemptOutcome(goOn: true)
             }
             pauseState.configuration()
-            // One report per launch (decision 2), and only while this pause is the one running.
-            if pause.kind() == .configuration, ReportOnceFlag.configuration.claim() {
+            // Only while this pause is the one running. The repository admits the type at
+            // most once per launch, allowing a later pause to repeat an undelivered report.
+            if pause.kind() == .configuration {
                 report(.configurationPause(status: failure.status ?? 0))
             }
         case .server, .local:
@@ -926,7 +920,7 @@ internal actor OfflineEventQueue {
         case .server, .retryAfter:
             report(.serverIncident(status: failure.status, retryAfter: failure.retryAfter))
         case .configuration:
-            if ReportOnceFlag.configuration.claim() { report(.configurationRefused(status: failure.status ?? 0)) }
+            report(.configurationRefused(status: failure.status ?? 0))
         case .rejected:
             if queueTried { drops.add(.rejected, status: failure.status, error: description) }
             else { report(.rejectedOutsideQueue(status: failure.status, error: description)) }

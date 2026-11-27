@@ -10,11 +10,9 @@ final class QueueReportTests: XCTestCase {
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        ReportOnceFlag.configuration.resetForTests()
     }
 
     override func tearDownWithError() throws {
-        ReportOnceFlag.configuration.resetForTests()
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -251,8 +249,9 @@ final class QueueReportTests: XCTestCase {
             .serverIncident(status: 429, retryAfter: 30),
             .rejectedOutsideQueue(status: 400, error: "HTTP 400"),
             .configurationRefused(status: 401),
+            .configurationRefused(status: 403),
             .localFailure(type: "NetworkError.invalidURL"),
-        ], "configuration is refused once per launch and a network failure is silent")
+        ], "each configuration refusal reaches the repository and a network failure is silent")
         await queue.stop()
     }
 
@@ -328,14 +327,6 @@ final class QueueReportTests: XCTestCase {
         let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "SECRET"))
         XCTAssertEqual(failureDescription(response: nil, error: decoding), "DecodingError")
         XCTAssertEqual(failureDescription(response: .status(200), error: NetworkError.invalidResponse), "NetworkError.invalidResponse")
-    }
-
-    func testReportOnceFlagClaimsOnce() {
-        let flag = ReportOnceFlag()
-        XCTAssertTrue(flag.claim())
-        XCTAssertFalse(flag.claim())
-        flag.resetForTests()
-        XCTAssertTrue(flag.claim())
     }
 
     // MARK: - Wire

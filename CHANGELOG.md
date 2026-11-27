@@ -19,8 +19,8 @@
 
 ### Error reports
 
-- Send each report type at most once per launch instead of once a minute; ids, numbers and the stack trace do not make a new type. The limit of ten reports per minute still applies.
-- Do not report network failures, HTTP 499 or a 404 on `/choose`; a certificate failure sends one TLS warning per launch. One failure gives one report.
+- Send each report type at most once per launch instead of once a minute; an undelivered report may be repeated. Ids, numbers and the stack trace do not make a new type. The limit of ten reports per minute still applies.
+- Do not report network failures, HTTP 499 or a 404 on `/choose`; a TLS warning for a certificate failure is delivered at most once per launch; an undelivered warning may be repeated. One failure gives one report.
 - Do not report each failed queued event: dropped events go out as one summary per reason, and a report accepted by sdk-sentry does not wake the queue. An event sent without the queue (queue disabled or body over 64 KB) and rejected with a 4xx is reported as a rejected event, not as a queue drop.
 
 ## 1.3.1

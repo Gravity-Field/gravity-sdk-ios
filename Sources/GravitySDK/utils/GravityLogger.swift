@@ -33,11 +33,12 @@ internal class GravityLogger {
         GravitySDK.instance.logListener?(.info, logMessage)
     }
 
-    /// Logs locally and, with `sendToBack`, reports to sdk-sentry (one report per type per
-    /// launch). `error` is the failure being reported: `ReportPolicy` drops the report for a
-    /// network failure, HTTP 499 or 404 on `/choose`, and turns a certificate failure into one
-    /// TLS warning per launch. Otherwise the report reads `[prefix] message: <diagnostic>`, so
-    /// `message` says what failed without the error text.
+    /// Logs locally and, with `sendToBack`, reports to sdk-sentry (at most one delivered report
+    /// per type per launch; an undelivered report is tried again). `error` is the failure being
+    /// reported: `ReportPolicy` drops the report for a network failure, HTTP 499 or 404 on
+    /// `/choose`, and turns a certificate failure into a TLS warning under the same delivery
+    /// rule. Otherwise the report reads `[prefix] message: <diagnostic>`, so `message` says what
+    /// failed without the error text.
     internal static func e(
         _ prefix: String,
         _ message: String,

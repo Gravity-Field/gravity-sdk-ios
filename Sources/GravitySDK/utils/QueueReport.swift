@@ -15,8 +15,9 @@ internal enum StorageOperation: String, Sendable {
 }
 
 /// A diagnostic of the `/event` queue. The queue does not report each failed delivery: drops
-/// are summarized once per reason (per pass for sends), and every other report is one type per
-/// launch under the repository's error-report limit. Reports carry no event data, response
+/// are summarized once per reason (per pass for sends), and the repository admits each type
+/// at most once per launch; an undelivered report may be repeated on a later occurrence,
+/// subject to the ten-attempts-per-minute limit. Reports carry no event data, response
 /// bodies or error text: only statuses, counts and error type names.
 internal enum QueueReport: Equatable, Sendable {
     /// `count` entries dropped for `reason`. `status` is the HTTP status of a `.rejected` drop;
@@ -104,7 +105,8 @@ internal enum QueueReport: Equatable, Sendable {
         case .bodyTooLarge:
             return queue("Event too large to persist", .warning)
         case .tls:
-            // The type every other TLS failure reports under: one warning per launch in total.
+            // The type every other TLS failure reports under: at most once per launch in
+            // total; an undelivered warning may be repeated.
             return Diagnostic(prefix: ReportPolicy.tlsPrefix, text: ReportPolicy.tlsMessage, level: .warning, extra: [:])
         }
     }
@@ -172,28 +174,4 @@ internal func failureDescription(response: EventDeliveryResponse?, error: Error?
     }
     if let response { return "HTTP \(response.status)" }
     return "unknown"
-}
-
-/// A process-wide "report once" flag. `configuration` is shared by the configuration pause
-/// and the configuration refusal of an event sent without the queue; `unreadableResponse` by
-/// the online and the queued `/event` answers. Clearing the queue does not reset them.
-internal final class ReportOnceFlag: @unchecked Sendable {
-    static let configuration = ReportOnceFlag()
-    /// One unreadable 2xx `/event` answer report per launch, online and queued together.
-    static let unreadableResponse = ReportOnceFlag()
-    private let lock = NSLock()
-    private var claimed = false
-
-    /// True for the first caller only.
-    func claim() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        if claimed { return false }
-        claimed = true
-        return true
-    }
-
-    func resetForTests() {
-        lock.lock(); defer { lock.unlock() }
-        claimed = false
-    }
 }

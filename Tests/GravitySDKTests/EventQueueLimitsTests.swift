@@ -18,12 +18,10 @@ final class EventQueueLimitsTests: XCTestCase {
         sink = QueueReportSink()
         disk = LimitsDisk()
         config = OfflineQueueConfiguration()
-        ReportOnceFlag.configuration.resetForTests()
     }
 
     override func tearDownWithError() throws {
         try? FileManager.default.removeItem(at: root)
-        ReportOnceFlag.configuration.resetForTests()
     }
 
     private func makeQueue(_ send: @escaping OfflineEventQueue.Sender) -> OfflineEventQueue {
@@ -87,7 +85,7 @@ final class EventQueueLimitsTests: XCTestCase {
         XCTAssertEqual(sends, 2, "one online attempt each")
         XCTAssertEqual(disk.writes, 0, "nothing is written")
         XCTAssertEqual(try stored(), [])
-        XCTAssertEqual(tooLarge, 1, "one warning per queue and launch")
+        XCTAssertEqual(tooLarge, 2, "each oversized body reaches the repository's report limiter")
         let kind = await queue.pauseKindForTests()
         XCTAssertNil(kind, "nothing is paused without the queue")
         await queue.flush()

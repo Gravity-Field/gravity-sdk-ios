@@ -387,9 +387,9 @@ internal class GravityRepository {
         if let failure { throw failure }
     }
 
-    /// Sends one diagnostic report to sdk-sentry, subject to `ErrorReportLimiter`: one report
-    /// per type per launch, ten attempts per minute. A transport failure, cancellation, 3xx,
-    /// 408, 429 or 5xx frees the type for a later retry; any other 4xx keeps it taken.
+    /// Sends one diagnostic report to sdk-sentry, subject to `ErrorReportLimiter`: at most one
+    /// delivered report per type per launch, ten attempts per minute. A transport failure,
+    /// cancellation, 3xx, 408, 429 or 5xx frees the type for a later retry; any other 4xx keeps it taken.
     func sendErrorMessage(
         message: String,
         stacktrace: String,
@@ -434,8 +434,9 @@ internal class GravityRepository {
 
     /// Logs and sends one event queue report. The type is `[EventQueue] <message>` (a TLS failure
     /// shares `[Network.tls]` with every other request), and a status in the message counts as
-    /// its class, so a report is one type per launch however many entries or which status it
-    /// covers. No address, body or error text is attached. Returns the background send.
+    /// its class, so each type is admitted at most once per launch however many entries or
+    /// which status it covers; an undelivered report may be repeated on a later occurrence.
+    /// No address, body or error text is attached. Returns the background send.
     @discardableResult
     func reportEventQueue(_ report: QueueReport) -> Task<Void, Never>? {
         let diagnostic = report.diagnostic
@@ -497,8 +498,9 @@ internal class GravityRepository {
     /// The answer to a delivered `/event` (any 2xx, whatever its `Content-Type`), read whole as
     /// in 1.3.1: one campaign that cannot be read makes the whole answer unreadable. Nil when
     /// the body is empty or blank (a 204), without a report, or when it cannot be read (not
-    /// JSON, not an object, a field of the wrong type), with one `.unreadableResponse` warning
-    /// per launch that carries only the body's length and the decoding error type.
+    /// JSON, not an object, a field of the wrong type), with a `.unreadableResponse` warning
+    /// at most once per launch; an undelivered warning may repeat. It carries only the body's
+    /// length and the decoding error type.
     private func readEventAnswer(_ data: Data, queue: OfflineEventQueue) -> CampaignIdsResponse? {
         guard data.contains(where: { !Self.jsonWhitespace.contains($0) }) else { return nil }
         do { return try jsonDecoder.decode(CampaignIdsResponse.self, from: data) }

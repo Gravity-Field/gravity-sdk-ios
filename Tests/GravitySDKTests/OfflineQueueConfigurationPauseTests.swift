@@ -2,7 +2,8 @@ import XCTest
 @testable import GravitySDK
 
 /// Row 6 and decisions 1, 2, 4, 5: 401, 403, 404, 407 and 3xx on `/event` pause the whole queue
-/// (60 s … 1 h) without counting or dropping, reported once per launch. A new key or section,
+/// (60 s … 1 h) without counting or dropping, reported at most once per launch by the
+/// repository; an undelivered report may repeat. A new key or section,
 /// a new `proxyUrl` and a host flush end the pause; a repeated `initialize` with the same key
 /// and section, a settings change and a disabled queue's flush do not.
 final class OfflineQueueConfigurationPauseTests: XCTestCase {
@@ -13,15 +14,15 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
     private let page = PageContext(type: .other, data: [], location: "/configuration-pause")
 
     override func setUpWithError() throws {
+        GravityRepository.instance.resetErrorReportsForTests()
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        ReportOnceFlag.configuration.resetForTests()
     }
 
     override func tearDownWithError() throws {
         EventQueueRegistry.rootOverrideForTests = nil
-        ReportOnceFlag.configuration.resetForTests()
         if GravitySDK.isInitialized { GravitySDK.instance.proxyUrl = nil }
+        GravityRepository.instance.resetErrorReportsForTests()
         try? FileManager.default.removeItem(at: root)
     }
 
@@ -77,11 +78,12 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
         XCTAssertEqual(again, 2)
         let next = await q.pauseRemainingForTests()
         XCTAssertEqual(next, 120, accuracy: 0.001, "the ladder moves on")
-        XCTAssertEqual(sink.reports, [.configurationPause(status: 401)], "one report per launch")
+        XCTAssertEqual(sink.reports, [.configurationPause(status: 401), .configurationPause(status: 401)],
+                       "each new pause reaches the repository, which owns launch deduplication")
         await q.stop()
     }
 
-    func testConfigurationReportIsOncePerLaunchAcrossQueues() async throws {
+    func testConfigurationReportsReachTheRepositoryAcrossQueues() async throws {
         try write(["a"])
         let first = queue(ScriptedSender(fallback: .success(.status(403))))
         await first.flush()
@@ -95,7 +97,7 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
         await second.flush()
         let kind = await second.pauseKindForTests()
         XCTAssertEqual(kind, .configuration)
-        XCTAssertEqual(sink.reports, [.configurationPause(status: 403)])
+        XCTAssertEqual(sink.reports, [.configurationPause(status: 403), .configurationPause(status: 401)])
         await second.stop()
     }
 
@@ -442,9 +444,6 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
     }
 
     func testRepeatedInitializeWithSameKeyKeepsConfigurationPauseAndOneQueue() async throws {
-        // The queue reports through the shared repository: the report is claimed up front so
-        // nothing goes to sdk-sentry from this test.
-        _ = ReportOnceFlag.configuration.claim()
         EventQueueRegistry.rootOverrideForTests = root
         let server = try await startServer { request in
             request.path.hasSuffix("/event") ? .init(json: [:], status: 401) : .init(json: ["campaigns": []])
@@ -469,7 +468,6 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
     }
 
     func testInitializeWithAnotherKeyAndBackLiftsConfigurationPause() async throws {
-        _ = ReportOnceFlag.configuration.claim()
         EventQueueRegistry.rootOverrideForTests = root
         let statuses = TestRequestRecorder<Int>()
         statuses.append(401)
