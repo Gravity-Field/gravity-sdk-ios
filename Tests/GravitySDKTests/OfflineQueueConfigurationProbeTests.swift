@@ -706,6 +706,179 @@ final class OfflineQueueConfigurationProbeTests: XCTestCase {
             await q.stop()
         }
     }
+
+    func testConfigurationChangeResetsMarksAndEvidence() async throws {
+        for status in [403, 500] {
+            try seed(["A"])
+            let sender = ConfigurationProbeSender(clocks, statuses: ["A": [status, status, status]])
+            let q = queue(sender)
+            await q.flush()
+            clocks.advance(0.000_1)
+            _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+            if status == 500 { await q.flush() }
+            let before = await q.configurationEvidenceForTests()
+            XCTAssertEqual(before.marks.count, 1)
+            XCTAssertNotNil(before.deliveredAt)
+            q.markConfigurationChange() // key/section or proxyUrl was changed by the registry
+            await q.configurationMarked()
+            let reset = await q.configurationEvidenceForTests()
+            XCTAssertTrue(reset.marks.isEmpty)
+            XCTAssertNil(reset.deliveredAt)
+            await q.flush()
+            await assertState(q, pending: 1, pause: status == 403 ? .configuration : .server,
+                              remaining: status == 403 ? 60 : 5)
+            let after = await q.configurationEvidenceForTests()
+            XCTAssertEqual(after.marks.values.first?.personalStep, 0)
+            XCTAssertNil(after.marks.values.first?.retryAt)
+            await q.stop()
+        }
+    }
+
+    func testClearQueueResetsMarksAndEvidence() async throws {
+        for status in [403, 500] {
+            try seed(["A"])
+            let sender = ConfigurationProbeSender(clocks, statuses: ["A": [status, status], "new": [403]])
+            let q = queue(sender)
+            await q.flush()
+            clocks.advance(0.000_1)
+            _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+            if status == 500 { await q.flush() }
+            try await q.clear()
+            let reset = await q.configurationEvidenceForTests()
+            XCTAssertTrue(reset.marks.isEmpty)
+            XCTAssertNil(reset.deliveredAt)
+            clocks.advance(0.000_1)
+            _ = await q.submit(body: eventBody("new"), generation: q.generationToken())
+            await assertState(q, pending: 1, pause: .configuration, remaining: 60)
+            XCTAssertEqual(drops, [])
+            await q.stop()
+        }
+    }
+
+    func testStaleGenerationAnswerSetsNoMark() async throws {
+        for status in [200, 403, 500, 600] {
+            try seed(["A"])
+            let gate = ProbeFlightGate()
+            let q = makeQueue { await gate.send($0) }
+            let pass = Task { await q.flush() }
+            await eventually { await gate.waiting }
+            q.markConfigurationChange()
+            await gate.release(.status(status))
+            await pass.value
+            let reset = await q.configurationEvidenceForTests()
+            XCTAssertTrue(reset.marks.isEmpty)
+            XCTAssertNil(reset.deliveredAt, "the old setup's 2xx is not evidence for this one")
+            let counted = status == 500 || status == 600
+            await assertState(q, pending: status == 200 ? 0 : 1, pause: counted ? .server : nil,
+                              remaining: counted ? 5 : 0)
+            let stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
+            XCTAssertEqual(stored.map(\.attempts), status == 200 ? [] : [counted ? 1 : 0])
+            if status == 600 { XCTAssertTrue(sink.reports.contains(.localFailure(type: "HTTP 600"))) }
+            await q.stop()
+        }
+    }
+
+    func testStaleOnlineServerAndLocalFailuresKeepBaseAccountingAndReports() async throws {
+        for local in [false, true] {
+            try seed([])
+            let gate = ProbeFlightGate()
+            let q = makeQueue { entry in
+                _ = await gate.send(entry)
+                if local { throw NetworkError.invalidResponse }
+                return .status(500)
+            }
+            let submit = Task { await q.submit(body: eventBody("X"), generation: q.generationToken()) }
+            await eventually { await gate.waiting }
+            q.markConfigurationChange()
+            await gate.release(.ok())
+            let result = await submit.value
+            XCTAssertNil(result)
+            await assertState(q, pending: 1, pause: .server, remaining: 5)
+            let stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
+            XCTAssertEqual(stored.map(\.attempts), [1])
+            let state = await q.configurationEvidenceForTests()
+            XCTAssertTrue(state.marks.isEmpty)
+            XCTAssertNil(state.deliveredAt)
+            let report: QueueReport = local ? .localFailure(type: "NetworkError.invalidResponse")
+                : .serverIncident(status: 500, retryAfter: nil)
+            XCTAssertTrue(sink.reports.contains(report))
+            await q.stop()
+        }
+    }
+
+    func testClearDuringProbeFlightLeavesNoMark() async throws {
+        try seed(["A", "B"])
+        let gate = ProbeFlightGate()
+        let q = makeQueue { entry in
+            if probeName(entry) == "A" { return .status(403) }
+            return await gate.send(entry)
+        }
+        await q.start()
+        clocks.advance(60)
+        let pass = Task { await q.start() }
+        await eventually { await gate.waiting }
+        try await q.clear()
+        await gate.release(.ok())
+        await pass.value
+        await assertState(q, pending: 0)
+        let reset = await q.configurationEvidenceForTests()
+        XCTAssertTrue(reset.marks.isEmpty)
+        XCTAssertNil(reset.deliveredAt, "the cleared probe's answer is ignored")
+    }
+
+    func testFlushIgnoresPersonalTimersButKeepsRetryAfter() async throws {
+        try seed(["X"])
+        let sender = ConfigurationProbeSender(clocks, statuses: ["X": Array(repeating: 500, count: 8)])
+        let q = queue(sender)
+        await q.flush()
+        clocks.advance(0.000_1)
+        _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+        await q.flush()
+        for _ in 0..<6 {
+            let evidence = await q.configurationEvidenceForTests()
+            let deadline = try XCTUnwrap(evidence.marks.values.first?.retryAt)
+            clocks.advance(deadline - clocks.mono)
+            clocks.advance(0.000_1)
+            _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+            await q.start()
+        }
+        let evidence = await q.configurationEvidenceForTests()
+        XCTAssertEqual(evidence.marks.values.first?.retryAt, clocks.mono + 1800)
+        let reservation = await q.reserve(body: eventBody("retry-after"), generation: q.generationToken())
+        _ = await q.sendReserved(try XCTUnwrap(reservation), body: eventBody("retry-after"),
+                                sender: { _ in .status(503, retryAfter: "120") })
+        let count = await sender.sent.count
+        await q.flush()
+        let blocked = await sender.sent.count
+        XCTAssertEqual(blocked, count, "Retry-After still blocks a forced pass")
+        clocks.advance(120)
+        await q.flush()
+        await assertState(q, pending: 0)
+        let sent = await sender.sent
+        XCTAssertEqual(sent.suffix(2), ["retry-after", "X"], "flush keeps unmarked-first order")
+    }
+
+    func testRestartForgetsMarksAndPersonalTimersButKeepsAttempts() async throws {
+        try seed(["X"])
+        let sender = ConfigurationProbeSender(clocks, statuses: ["X": [500, 500, 500]])
+        let first = queue(sender)
+        await first.flush()
+        clocks.advance(0.000_1)
+        _ = await first.submit(body: eventBody("N"), generation: first.generationToken())
+        await first.flush()
+        let stored = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
+        XCTAssertEqual(stored.map(\.attempts), [2])
+        await first.stop()
+        let restarted = queue(sender)
+        let fresh = await restarted.configurationEvidenceForTests()
+        XCTAssertTrue(fresh.marks.isEmpty)
+        XCTAssertNil(fresh.deliveredAt)
+        await restarted.start()
+        await assertState(restarted, pending: 1, pause: .server, remaining: 5)
+        let after = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
+        XCTAssertEqual(after.map(\.attempts), [3])
+        XCTAssertEqual(after.first?.firstServerFailureAt, stored.first?.firstServerFailureAt)
+    }
 }
 
 private func probeName(_ entry: OfflineEventQueue.Entry) -> String {
@@ -745,5 +918,17 @@ private final class ProbeWriteFault: @unchecked Sendable {
     func write(_ data: Data, to url: URL) throws {
         if fails { throw CocoaError(.fileWriteOutOfSpace) }
         try data.write(to: url, options: .atomic)
+    }
+}
+
+private actor ProbeFlightGate {
+    private var continuation: CheckedContinuation<EventDeliveryResponse, Never>?
+    var waiting: Bool { continuation != nil }
+    func send(_ entry: OfflineEventQueue.Entry) async -> EventDeliveryResponse {
+        await withCheckedContinuation { continuation = $0 }
+    }
+    func release(_ response: EventDeliveryResponse) {
+        continuation?.resume(returning: response)
+        continuation = nil
     }
 }

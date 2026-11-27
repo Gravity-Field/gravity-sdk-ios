@@ -252,6 +252,8 @@ internal actor OfflineEventQueue {
         let current = configurationEpoch.read()
         guard current != appliedConfiguration else { return }
         appliedConfiguration = current
+        failureMarks.removeAll()
+        lastEventDeliveredAt = nil
         pauseState.configurationChanged()
     }
 
@@ -625,6 +627,8 @@ internal actor OfflineEventQueue {
         ephemeral = []
         terminal = []
         entries = []
+        failureMarks.removeAll()
+        lastEventDeliveredAt = nil
         // A network or configuration pause ends; a server pause is the server's request and stays.
         pause.liftClientPauses()
         processLifetimes = [:]
@@ -643,7 +647,8 @@ internal actor OfflineEventQueue {
 
     /// The host's flush: a network, server or configuration pause ends (every ladder keeps its
     /// step), then one pass runs. A `Retry-After` pause stays and nothing is sent. A disabled
-    /// queue returns before touching any pause.
+    /// queue returns before touching any pause. Personal retry times are ignored; their steps
+    /// and the unmarked-first selection order stay.
     func flush() async {
         guard settings().enabled else { return }
         guard pause.liftForFlush() else { return }
@@ -704,7 +709,7 @@ internal actor OfflineEventQueue {
             if pause.remaining() > 0 { return }
             let eligible = entries.filter {
                 !attempted.contains($0.id) && !reserved.contains($0.id) && flights[$0.id] == nil && !terminal.contains($0.id)
-                    && (failureMarks[$0.id]?.retryAt ?? -.infinity) <= clock()
+                    && (force || (failureMarks[$0.id]?.retryAt ?? -.infinity) <= clock())
             }
             guard let entry = eligible.first(where: { failureMarks[$0.id] == nil }) ?? eligible.first else { return }
             if let wait = paceWait(since: lastSendAt) {
