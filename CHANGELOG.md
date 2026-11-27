@@ -22,6 +22,7 @@
 
 ### Error reports
 
+- Add `errorReportingEnabled` (default `true`): setting it to `false` disables sdk-sentry reports while keeping local logs. It may be set before `initialize` and survives repeated initialization.
 - Send each report type at most once per launch instead of once a minute; an undelivered report may be repeated. Ids, numbers and the stack trace do not make a new type. The limit of ten reports per minute still applies.
 - Report a configuration refusal as one type per HTTP status class whether the queue paused or the event was sent without it; keep the pause detail in diagnostic fields, and classify redirects without a status as 3xx.
 - Do not report network failures, HTTP 499 or a 404 on `/choose`; a TLS warning for a certificate failure is delivered at most once per launch; an undelivered warning may be repeated. One failure gives one report.

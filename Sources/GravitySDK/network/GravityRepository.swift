@@ -409,6 +409,7 @@ internal class GravityRepository {
         level: LogMessageLevel = .error,
         extra: [String: String] = [:]
     ) async {
+        guard SdkConfiguration.shared.snapshot.errorReportingEnabled else { return }
         let limiter = errorReportLimiter
         guard !Task.isCancelled,
               let permit = limiter.begin(message: message, stacktrace: stacktrace) else { return }

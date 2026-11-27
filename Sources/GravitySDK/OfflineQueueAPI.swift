@@ -24,6 +24,14 @@ import Foundation
 /// app extension therefore has a queue of its own, separate from the app's, and its events are
 /// sent only while the SDK runs in that extension again.
 extension GravitySDK {
+    /// Whether SDK error reports are sent to sdk-sentry. Defaults to `true`; local logs are
+    /// unaffected. May be set before `initialize` and survives repeated initialization.
+    /// While disabled, reports are neither buffered nor counted against the report limit.
+    public var errorReportingEnabled: Bool {
+        get { SdkConfiguration.shared.snapshot.errorReportingEnabled }
+        set { SdkConfiguration.shared.update { $0.errorReportingEnabled = newValue } }
+    }
+
     /// Settings of the offline `/event` queue; see `OfflineQueueSettings`. They apply to `/event`
     /// only: a modal visible impression (WRIMP) keeps its own durable store either way. The
     /// settings survive `initialize`. A change makes the queue look again and ends only a pause

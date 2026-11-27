@@ -87,6 +87,7 @@ internal class GravityLogger {
         }
 
         guard sendToBack else { return }
+        guard SdkConfiguration.shared.snapshot.errorReportingEnabled else { return }
         // Resolve the target at the call, not when the background send starts.
         let target = repository ?? GravityRepository.instance
         switch ReportPolicy.verdict(for: error) {

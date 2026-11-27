@@ -17,6 +17,9 @@ struct GravitySDKDemoApp: App {
 
     init() {
         guard let configuration = Self.demoConfiguration else { return }
+        #if DEBUG
+        GravitySDK.instance.errorReportingEnabled = false
+        #endif
         GravitySDK.initialize(
             apiKey: configuration.apiKey,
             section: configuration.section,
