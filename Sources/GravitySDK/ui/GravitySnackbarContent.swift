@@ -4,10 +4,12 @@ struct GravitySnackbarContent: View {
     let content: CampaignContent
     let campaign: Campaign
     let impressionSession: ModalImpressionSession
+    let dismissalTimer: SnackbarTimer
     var visibilityClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     var onImpression: () -> Void = {}
     let onClickCallback: (OnClickModel) -> Void
     let onDismiss: () -> Void
+    var onContentSizeChange: () -> Void = {}
 
     @State private var hasSentImpression = false
 
@@ -50,25 +52,31 @@ struct GravitySnackbarContent: View {
         return Group {
             if let frameUi = frameUi, showSnackbar {
                 contentView(frameUi: frameUi)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
+        .ignoresSafeArea(.container, edges: .horizontal)
         .onAppear {
             guard !hasStartedTimer else { return }
             hasStartedTimer = true
-            withAnimation(.default) {
+            withAnimation(.easeOut(duration: 0.3)) {
                 showSnackbar = true
             }
 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-                animateWithCompletion(
-                    {
-                        showSnackbar = false
-                    },
-                    {
-                        onDismiss()
-                    }
-                )
+            startDismissalTimer()
+        }
+    }
+
+    @MainActor private func startDismissalTimer() {
+        let visible = $showSnackbar
+        let dismiss = onDismiss
+        dismissalTimer.start(after: content.snackbarDuration) {
+            withAnimation(.easeIn(duration: 0.3)) {
+                visible.wrappedValue = false
             }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            try Task.checkCancellation()
+            dismiss()
         }
     }
 
@@ -105,11 +113,27 @@ struct GravitySnackbarContent: View {
                 .background(style?.backgroundColor ?? Color.white)
                 .cornerRadius(style?.cornerRadius ?? 0)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .background(GeometryReader { geometry in
+            Color.clear
+                .onAppear { onContentSizeChange() }
+                .onChange(of: geometry.size) { _ in onContentSizeChange() }
+        })
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .applyIf(onClick != nil) { view in
             view.onTapGesture {
                 onClickCallback(onClick!)
             }
+        }
+        .gesture(DragGesture().onEnded { value in
+            // SwiftUI predicts a quarter second ahead; use release velocity,
+            // independent of how long the finger has been dragging.
+            guard showSnackbar, snackbarSwipeDismisses(translation: value.translation,
+                predictedEnd: value.predictedEndTranslation, duration: 0.25) else { return }
+            animateWithCompletion({ showSnackbar = false }, onDismiss)
+        })
+        .accessibilityAction(.escape) {
+            guard showSnackbar else { return }
+            animateWithCompletion({ showSnackbar = false }, onDismiss)
         }
     }
 
@@ -196,15 +220,19 @@ struct GravitySnackbarContent: View {
     }
 }
 
+internal func snackbarSwipeDismisses(translation: CGSize, predictedEnd: CGSize, duration: TimeInterval) -> Bool {
+    (predictedEnd.height - translation.height) / max(duration, 0.016) < -100
+}
+
 func animateWithCompletion(
     _ body: () -> Void,
     _ completion: @escaping () -> Void
 ) {
-    withAnimation(.easeInOut(duration: 0.5)) {
+    withAnimation(.easeIn(duration: 0.3)) {
         body()
     }
 
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
         completion()
     }
 }

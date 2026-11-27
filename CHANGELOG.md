@@ -29,6 +29,12 @@
 - Do not report network failures, HTTP 499 or a 404 on `/choose`; a TLS warning for a certificate failure is delivered at most once per launch; an undelivered warning may be repeated. One failure gives one report.
 - Log a missing campaign (HTTP 404 on `/choose`) at info level, with the selector, campaign id or group that was requested; the lookup still returns no content and sends no error report.
 - Do not report each failed queued event: dropped events go out as one summary per reason, and a report accepted by sdk-sentry does not wake the queue. An event sent without the queue (queue disabled or body over 64 KB) and rejected with a 4xx is reported as a rejected event, not as a queue drop.
+- Honor snackbar `frameUI.params.duration` in seconds, as on Flutter: four seconds when absent or null, fractions truncated; a nonnumeric or non-positive value is reported as a warning and shows the snackbar for four seconds instead of rejecting the content; very large durations are safely bounded.
+  Snackbars starting a new opening, including next steps from inline content, are skipped while any SDK in-app is open; steps sharing an existing opening remain allowed.
+- Show snackbars at the top of the screen: 8 pt below a visible navigation bar when the presenting controller is inside or contains one, otherwise below the safe-area top, with side margins of 16 pt inside the safe area in every orientation.
+- Slide snackbars in from the top; dismiss them with an upward swipe or the VoiceOver escape gesture.
+- Keep the snackbar host out of a navigation, tab, split or page controller's child list when the SDK presents over such a controller; it previously joined the container's managed stack.
+- Release a snackbar presentation when its container is discarded, including root-controller swaps, so an invisible host does not block future snackbars.
 
 ## 1.3.1
 

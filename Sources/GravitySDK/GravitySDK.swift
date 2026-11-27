@@ -1077,6 +1077,11 @@ public class GravitySDK {
         case .modal: showModal(content, campaign, viewController, impressionSession: opening, item: item)
         case .bottomSheet: showBottomSheet(content, campaign, viewController, impressionSession: opening, item: item)
         case .snackBar:
+            // Steps that share an opening may show while its previous step remains open.
+            if impressionSession == nil, inAppPresentations.containsOpen {
+                GravityLogger.i(prefix: Self.TAG, "In-app already open, skipped content \(content.contentId)")
+                return false
+            }
             guard let template = content.templateSystemName, template != .unknown,
                   content.variables?.frameUI != nil, viewController.viewIfLoaded?.window != nil else { return false }
             showSnackbar(content, campaign, viewController, impressionSession: opening)
@@ -1294,20 +1299,33 @@ public class GravitySDK {
         _ viewController: UIViewController,
         impressionSession: ModalImpressionSession
     ) {
+        let managesChildren = viewController is UINavigationController
+            || viewController is UITabBarController
+            || viewController is UISplitViewController
+            || viewController is UIPageViewController
+        weak var containerHostOwner: SnackbarContainerHostOwner?
+
         let template = content.templateSystemName
         if template == nil || template == TemplateSystemName.unknown { return }
 
         weak var weakHostingController:
             UIHostingController<GravitySnackbarContent>?
 
+        let dismissalTimer = SnackbarTimer()
         var hasAppeared = false
         let presentation = registerInApp(content, campaign, impressionSession: impressionSession,
-            shouldTrackClose: { hasAppeared }) { complete in
+            shouldTrackClose: { hasAppeared }) { [weak dismissalTimer] complete in
+            dismissalTimer?.cancel()
             guard let hostingController = weakHostingController,
-                  hostingController.view.superview != nil else { complete(false); return }
-            hostingController.willMove(toParent: nil)
+                  hostingController.view.superview != nil else {
+                containerHostOwner?.releaseHost()
+                complete(false)
+                return
+            }
+            defer { containerHostOwner?.releaseHost() }
+            if hostingController.parent != nil { hostingController.willMove(toParent: nil) }
             hostingController.view.removeFromSuperview()
-            hostingController.removeFromParent()
+            if hostingController.parent != nil { hostingController.removeFromParent() }
             complete(true)
         }
         func dismiss() {
@@ -1318,10 +1336,11 @@ public class GravitySDK {
             content: content,
             campaign: campaign,
             impressionSession: impressionSession,
+            dismissalTimer: dismissalTimer,
             visibilityClock: presentationTiming.now,
             onImpression: { hasAppeared = true },
-            onClickCallback: { onClickModel in
-                guard presentation.isOpen else { return }
+            onClickCallback: { [weak viewController] onClickModel in
+                guard let viewController, presentation.isOpen else { return }
                 self.onClickHandler(
                     onClickModel: onClickModel,
                     content: content,
@@ -1332,35 +1351,62 @@ public class GravitySDK {
                     dismissCallback: dismiss
                 )
             },
-            onDismiss: dismiss
+            onDismiss: dismiss,
+            onContentSizeChange: {
+                // iOS 14/15 do not automatically resize a host whose initially
+                // empty SwiftUI content becomes visible.
+                weakHostingController?.view.invalidateIntrinsicContentSize()
+                weakHostingController?.view.superview?.setNeedsLayout()
+            }
         )
 
         let hostingController = UIHostingController(rootView: snackbarView)
+        if #available(iOS 16.0, *) {
+            // Update Auto Layout after the initially empty SwiftUI view appears,
+            // including when the target is the navigation controller itself.
+            hostingController.sizingOptions = .intrinsicContentSize
+        }
         weakHostingController = hostingController
 
         guard let view = viewController.view else { return }
 
-        viewController.addChild(hostingController)
+        // Managed containers interpret addChild as a navigation, tab or page entry.
+        // Ownership follows the container, rather than forming a presentation cycle.
+        if managesChildren {
+            let owner = SnackbarContainerHostOwner(host: hostingController,
+                onRemoval: { presentation.removedExternally() })
+            owner.attach(to: viewController)
+            containerHostOwner = owner
+        } else { viewController.addChild(hostingController) }
         hostingController.view.translatesAutoresizingMaskIntoConstraints = false
         hostingController.view.backgroundColor = .clear
         view.addSubview(hostingController.view)
 
+        // UIKit removes the bar constraint if its tab leaves the view hierarchy.
+        // Keep the snackbar positioned while its original navigation bar is detached.
+        let safeAreaTop = hostingController.view.topAnchor.constraint(
+            equalTo: view.safeAreaLayoutGuide.topAnchor,
+            constant: 8
+        )
+        safeAreaTop.priority = .defaultLow
+
         NSLayoutConstraint.activate([
-            hostingController.view.leftAnchor.constraint(
-                equalTo: view.leftAnchor,
+            safeAreaTop,
+            hostingController.view.leadingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.leadingAnchor,
                 constant: 16
             ),
-            hostingController.view.rightAnchor.constraint(
-                equalTo: view.rightAnchor,
+            hostingController.view.trailingAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.trailingAnchor,
                 constant: -16
             ),
-            hostingController.view.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor,
-                constant: -24
+            hostingController.view.topAnchor.constraint(
+                equalTo: SnackbarTopAnchor.anchor(for: viewController, in: view),
+                constant: 8
             )
         ])
 
-        hostingController.didMove(toParent: viewController)
+        if !managesChildren { hostingController.didMove(toParent: viewController) }
     }
 
     internal func onClickHandler(

@@ -72,6 +72,35 @@ internal final class InAppPresentationRegistry {
 #if canImport(UIKit)
 import UIKit
 import SwiftUI
+import ObjectiveC
+
+/// Keeps an uncontained overlay alive without outliving its container.
+internal final class SnackbarContainerHostOwner {
+    private let host: UIViewController
+    private weak var container: UIViewController?
+    private let onRemoval: () -> Void
+
+    init(host: UIViewController, onRemoval: @escaping () -> Void) {
+        self.host = host
+        self.onRemoval = onRemoval
+    }
+
+    private var associationKey: UnsafeRawPointer {
+        UnsafeRawPointer(Unmanaged.passUnretained(host).toOpaque())
+    }
+
+    func attach(to container: UIViewController) {
+        self.container = container
+        objc_setAssociatedObject(container, associationKey, self, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    func releaseHost() {
+        guard let container else { return }
+        objc_setAssociatedObject(container, associationKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    deinit { onRemoval() }
+}
 
 /// Observes host removal while leaving SDK-owned dismissal completion in charge.
 internal final class InAppHostingController<Content: View>: UIHostingController<Content> {

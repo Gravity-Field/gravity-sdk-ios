@@ -243,6 +243,7 @@ final class SnackbarVisibleImpressionTests: XCTestCase {
     @MainActor func testSnackbarReappearanceSendsOnlyOneImpression() async throws {
         var impressions = 0
         let first = expectation(description: "first actual snackbar appearance")
+        let autoClosed = expectation(description: "original timer still closes after reappearance")
         let repeated = expectation(description: "no second impression after reappearance")
         repeated.isInverted = true
         let (fixture, sdk, content, campaign) = fixture(callback: { event in
@@ -252,8 +253,8 @@ final class SnackbarVisibleImpressionTests: XCTestCase {
             }
         })
         let snackbar = GravitySnackbarContent(content: content, campaign: campaign,
-            impressionSession: sdk.makeModalImpressionSession(content, campaign), visibilityClock: { 0 },
-            onClickCallback: { _ in }, onDismiss: {})
+            impressionSession: sdk.makeModalImpressionSession(content, campaign), dismissalTimer: SnackbarTimer(), visibilityClock: { 0 },
+            onClickCallback: { _ in }, onDismiss: { autoClosed.fulfill() })
         let host = UIHostingController(rootView: snackbar)
         let navigation = UINavigationController(rootViewController: host)
         let signal = SnackbarNavigationSignal()
@@ -274,6 +275,7 @@ final class SnackbarVisibleImpressionTests: XCTestCase {
         await fulfillment(of: [uncovered], timeout: 10)
         await fulfillment(of: [repeated], timeout: 1)
         XCTAssertEqual(impressions, 1)
+        await fulfillment(of: [autoClosed], timeout: 6)
         withExtendedLifetime((fixture, signal)) {}
     }
 
