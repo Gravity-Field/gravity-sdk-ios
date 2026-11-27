@@ -252,6 +252,7 @@ internal actor OfflineEventQueue {
         let current = configurationEpoch.read()
         guard current != appliedConfiguration else { return }
         appliedConfiguration = current
+        cancelRetryTimer()
         failureMarks.removeAll()
         lastEventDeliveredAt = nil
         pauseState.configurationChanged()
@@ -1029,8 +1030,9 @@ internal actor OfflineEventQueue {
         }
     }
 
-    /// Arms the one timer, on `clock`, for the end of the pause (or a short fallback when entries
-    /// wait without one), a pending cleanup or the end of the storage backoff, at most 1080 s ahead.
+    /// Arms the one timer, on `clock`, for the end of the pause, the earliest personal retry,
+    /// a pending cleanup or the end of the storage backoff, at most 1080 s ahead. An eligible
+    /// entry waiting without a pause or personal deadline gets a short fallback.
     /// None in the background (row 18): the return looks again and arms it for what is left.
     private func scheduleRetry() {
         guard !suspended, foreground, settings().enabled else { return }
@@ -1039,14 +1041,22 @@ internal actor OfflineEventQueue {
         var candidates: [TimeInterval] = []
         if !eligible.isEmpty || cleanupAfter != nil {
             let left = pause.remaining()
-            candidates.append(left > 0 ? time + left : cleanupAfter ?? time + 5)
+            if left > 0 {
+                // The shared pause wins over every personal deadline, including one due sooner.
+                candidates.append(time + left)
+            } else {
+                if let cleanupAfter { candidates.append(cleanupAfter) }
+                if let next = eligible.map({ failureMarks[$0.id]?.retryAt ?? time }).min() {
+                    candidates.append(next > time ? next : cleanupAfter ?? time + 5)
+                }
+            }
         }
         // An unread file or unsaved state is tried again when the storage backoff ends.
         if storageFailures > 0, !loaded || unsaved != nil {
             candidates.append(max(time, storageRetryAt))
         }
         guard let earliest = candidates.min() else { return }
-        if retryTask != nil, let retryDeadline, retryDeadline <= earliest { return }
+        if retryTask != nil, retryDeadline == earliest { return }
         retryTask?.cancel()
         retryDeadline = earliest
         let timerId = UUID()

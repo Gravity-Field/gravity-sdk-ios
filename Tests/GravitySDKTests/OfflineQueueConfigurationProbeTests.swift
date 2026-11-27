@@ -28,11 +28,12 @@ final class OfflineQueueConfigurationProbeTests: XCTestCase {
     private func makeQueue(settings: OfflineQueueConfiguration? = nil,
                            report: (@Sendable (QueueReport) -> Void)? = nil,
                            write: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) },
+                           retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { _ in try await Task.sleep(nanoseconds: UInt64.max) },
                            send: @escaping OfflineEventQueue.Sender) -> OfflineEventQueue {
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, settings: { settings?.value ?? OfflineQueueSettings() },
             now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: report ?? sink.add,
+            retrySleep: retrySleep, report: report ?? sink.add,
             clock: { clocks.mono }, monitorFactory: { nil },
             paceSleep: { clocks.advance(Double($0) / 1_000_000_000) }, write: write, send: send)
         queues.append(q)
@@ -879,6 +880,136 @@ final class OfflineQueueConfigurationProbeTests: XCTestCase {
         XCTAssertEqual(after.map(\.attempts), [3])
         XCTAssertEqual(after.first?.firstServerFailureAt, stored.first?.firstServerFailureAt)
     }
+
+    func testLonePoisonWakesAtItsPersonalDeadline() async throws {
+        try seed(["X"])
+        let timer = ProbeTimerGate()
+        let sender = ConfigurationProbeSender(clocks, statuses: ["X": Array(repeating: 500, count: 6)])
+        let q = makeQueue(retrySleep: { try await timer.sleep($0) }) { await sender.send($0) }
+        await q.flush()
+        clocks.advance(0.000_1)
+        _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+        await q.start()
+        await eventually { !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [5_000_000_000])
+        clocks.advance(5)
+        timer.fireNext()
+        await eventually { await sender.sent.count == 4 }
+        await eventually { await q.isIdleForTests() && !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [15_000_000_000], "the second personal step is not the 5 s fallback")
+        clocks.advance(15)
+        timer.fireNext()
+        await eventually { await sender.sent.count == 5 }
+        await eventually { await q.isIdleForTests() && !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [45_000_000_000])
+        await assertState(q, pending: 1)
+    }
+
+    func testPersonalTimersPauseInBackgroundAndResetWithConfigurationAndClear() async throws {
+        try seed(["X"])
+        let timer = ProbeTimerGate()
+        let sender = ConfigurationProbeSender(clocks, statuses: ["X": Array(repeating: 500, count: 8)])
+        let q = makeQueue(retrySleep: { try await timer.sleep($0) }) { await sender.send($0) }
+        await q.start(foreground: false)
+        clocks.advance(0.000_1)
+        _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+        await eventually { await q.isIdleForTests() }
+        XCTAssertTrue(timer.activeDelays.isEmpty)
+        clocks.advance(5)
+        await q.start(foreground: false)
+        let sent = await sender.sent
+        XCTAssertEqual(sent, ["X", "N", "X", "X"], "a background wake sends only one eligible entry")
+        XCTAssertTrue(timer.activeDelays.isEmpty)
+        await q.setForeground(true)
+        await eventually { !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [15_000_000_000])
+        await q.setForeground(false)
+        await eventually { timer.activeDelays.isEmpty }
+        clocks.advance(15)
+        await q.start(foreground: false)
+        await q.setForeground(true)
+        await eventually { !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [45_000_000_000])
+        await q.configurationChanged()
+        await eventually { timer.activeDelays == [5_000_000_000] }
+        let reset = await q.configurationEvidenceForTests()
+        XCTAssertEqual(reset.marks.values.first?.personalStep, 0)
+        try await q.clear()
+        await eventually { timer.activeDelays.isEmpty }
+        let hasTimer = await q.hasRetryTimerForTests
+        XCTAssertFalse(hasTimer)
+    }
+
+    func testUnmarkedFailurePausesQueueAndSupersedesPersonalTimer() async throws {
+        try seed(["X"])
+        let timer = ProbeTimerGate()
+        let sender = ConfigurationProbeSender(clocks, statuses: ["X": [500, 500, 500], "Y": [403]])
+        let q = makeQueue(retrySleep: { try await timer.sleep($0) }) { await sender.send($0) }
+        await q.flush()
+        clocks.advance(0.000_1)
+        _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+        await q.start()
+        await eventually { timer.activeDelays == [5_000_000_000] }
+        clocks.advance(0.000_1)
+        _ = await q.submit(body: eventBody("Y"), generation: q.generationToken())
+        await assertState(q, pending: 2, pause: .configuration, remaining: 60)
+        await eventually { timer.activeDelays == [60_000_000_000] }
+        clocks.advance(5)
+        await q.start()
+        let waiting = await sender.sent
+        XCTAssertEqual(waiting, ["X", "N", "X", "Y"], "a due personal timer cannot bypass the queue pause")
+        clocks.advance(55)
+        timer.fireNext()
+        await eventually { await sender.sent.count == 6 }
+        await eventually { await q.isIdleForTests() }
+        await assertState(q, pending: 1)
+        let sent = await sender.sent
+        XCTAssertEqual(sent, ["X", "N", "X", "Y", "X", "Y"])
+        XCTAssertEqual(drops, [], "a marked entry never prevents the next unmarked failure from pausing")
+    }
+
+    func testPersonalTimerUsesEarliestEntryDeadline() async throws {
+        try seed(["A", "B", "C", "D", "E"])
+        let timer = ProbeTimerGate()
+        let sender = ConfigurationProbeSender(clocks, statuses: ["A": [500, 500], "D": [500, 500]])
+        let q = makeQueue(retrySleep: { try await timer.sleep($0) }) { await sender.send($0) }
+        await q.start()
+        clocks.advance(5)
+        await q.start()
+        clocks.advance(5)
+        await q.start()
+        await eventually { !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [4_000_000_000], "A's deadline is one second before D's")
+        await assertState(q, pending: 2)
+    }
+
+    func testPersonalFailureUsesThePersistedRetryBudgetAndDropSummary() async throws {
+        let entry = OfflineEventQueue.Entry(id: UUID(), createdAt: clocks.wall, body: eventBody("X"),
+            attempts: 6, firstServerFailureAt: clocks.wall.addingTimeInterval(-25 * 3600))
+        try JSONEncoder().encode([entry]).write(to: file)
+        let timer = ProbeTimerGate()
+        let sender = ConfigurationProbeSender(clocks, statuses: ["X": [500, 500, 500, 500]])
+        let q = makeQueue(retrySleep: { try await timer.sleep($0) }) { await sender.send($0) }
+        await q.flush()
+        clocks.advance(0.000_1)
+        _ = await q.submit(body: eventBody("N"), generation: q.generationToken())
+        await q.start()
+        await eventually { !timer.activeDelays.isEmpty }
+        clocks.advance(5)
+        timer.fireNext()
+        await eventually { await sender.sent.count == 4 }
+        await eventually { await q.isIdleForTests() && !timer.activeDelays.isEmpty }
+        XCTAssertEqual(timer.activeDelays, [15_000_000_000])
+        clocks.advance(15)
+        timer.fireNext()
+        await eventually { await sender.sent.count == 5 }
+        await eventually { await q.isIdleForTests() }
+        await assertState(q, pending: 0)
+        XCTAssertEqual(drops, [.dropped(.retryBudget, count: 1, errors: ["HTTP 500"])])
+        XCTAssertEqual(try storedNames(), [])
+        let evidence = await q.configurationEvidenceForTests()
+        XCTAssertTrue(evidence.marks.isEmpty)
+    }
 }
 
 private func probeName(_ entry: OfflineEventQueue.Entry) -> String {
@@ -930,5 +1061,47 @@ private actor ProbeFlightGate {
     func release(_ response: EventDeliveryResponse) {
         continuation?.resume(returning: response)
         continuation = nil
+    }
+}
+
+/// A cancellable queue timer driven by the fake clock and an explicit fire, without real waits.
+private final class ProbeTimerGate: @unchecked Sendable {
+    private struct Wait {
+        let id: UUID
+        let nanos: UInt64
+        let continuation: CheckedContinuation<Void, Error>
+    }
+    private let lock = NSLock()
+    private var pending: [Wait] = []
+    private var cancelled: Set<UUID> = []
+    var activeDelays: [UInt64] {
+        lock.lock(); defer { lock.unlock() }
+        return pending.map(\.nanos)
+    }
+    func sleep(_ nanos: UInt64) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                let cancelled = self.cancelled.remove(id) != nil
+                if !cancelled { pending.append(Wait(id: id, nanos: nanos, continuation: continuation)) }
+                lock.unlock()
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        }, onCancel: { self.cancel(id) })
+    }
+    private func cancel(_ id: UUID) {
+        lock.lock()
+        let wait: Wait?
+        if let index = pending.firstIndex(where: { $0.id == id }) { wait = pending.remove(at: index) }
+        else { cancelled.insert(id); wait = nil }
+        lock.unlock()
+        wait?.continuation.resume(throwing: CancellationError())
+    }
+    func fireNext() {
+        lock.lock()
+        let wait = pending.isEmpty ? nil : pending.removeFirst()
+        lock.unlock()
+        wait?.continuation.resume()
     }
 }
