@@ -4,9 +4,8 @@ import XCTest
 /// Who owns a queued `/event` and when a server answer may change the device user, pinned to the
 /// reference SDKs (Flutter `snapshotEventUser`/`_eventOwner`/`_sendDeferredEvent`, Android
 /// `eventWithQueue`/`sendDeferredEvent`): an event with a known uid or custom identity is replayed
-/// as it was stored and its answer never changes the current user; a cold-start body for the
-/// stored uid carries the session of that same uid opened in memory before the body was resolved,
-/// and never the session of another uid. Only known-user bodies replay byte for byte.
+/// as it was stored (including a uid without a session) and its answer never changes the
+/// current user. Only anonymous bodies may bind the current device identity on replay.
 final class QueuedOwnershipParityTests: XCTestCase {
     private let page = PageContext(type: .other, data: [], location: "/ownership")
     private var savedUid: String?
@@ -109,13 +108,11 @@ final class QueuedOwnershipParityTests: XCTestCase {
         await sdk.offlineEventQueue.stop()
     }
 
-    /// Cold start: the uid is in memory (read from storage), no session yet. A `/visit` owns the
-    /// session gate and is answered only after the event is already on disk; the event, raised
-    /// with the bare uid, must leave the queue with that visit's session of the same uid.
-    func testColdStartQueuedBodyCarriesSessionOfSameStoredUid() async throws {
+    /// An online cold-start event reserves its uid-only body before waiting for `/visit`;
+    /// that visit's session is used for the online send and saved for a later retry.
+    func testColdStartOnlineEventUsesVisitSessionAndUpdatesStoredBody() async throws {
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()
-        // The state SessionManager.init leaves on a cold start: the stored uid, no session.
         try await sdk.restoreUserId("u1")
         XCTAssertNil(sessions.snapshot(customUser: nil).user.ses)
         let server = try RecordingServer()
@@ -139,19 +136,55 @@ final class QueuedOwnershipParityTests: XCTestCase {
         await sdk.offlineEventQueue.stop()
 
         XCTAssertEqual(server.recorded.map(\.path), ["/visit", "/event"])
-        XCTAssertEqual(user(of: server.recorded[1].rawBody), ["uid": "u1", "ses": "server-ses"])
+        XCTAssertEqual(user(of: try XCTUnwrap(server.recorded.last?.rawBody)), ["uid": "u1", "ses": "server-ses"])
         let stored = try XCTUnwrap(storedEntries(fixture).first)
         XCTAssertEqual(user(of: stored.body), ["uid": "u1", "ses": "server-ses"])
+    }
 
-        // Its replay is a known-user body: sent byte for byte as stored, its answer inert.
-        server.reset()
-        server.setResponseHandler { _ in .init(json: ["campaigns": [], "user": ["uid": "u9", "ses": "s9"]]) }
-        await expectNoUidChange(sdk) { await sdk.flushQueue() }
-        XCTAssertEqual(server.recorded.map(\.path), ["/event"])
-        XCTAssertEqual(server.recorded.first?.rawBody, stored.body)
-        let uid = await sdk.getUserId()
-        XCTAssertEqual(uid, "u1")
+    /// A known uid is replayed exactly as stored, even when memory now has its session.
+    func testQueuedUidOnlyBodyIsSentByteForByteWithoutBorrowingTheCurrentSession() async throws {
+        let fixture = TemporarySDKFixture()
+        let sdk = fixture.initialize()
         await sdk.offlineEventQueue.stop()
+        try await sdk.restoreUserId("u1")
+        try await openSession(uid: "u1", ses: "current-session")
+        let server = try RecordingServer()
+        try await server.start()
+        defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        let body = Data(#"{ "user": {"uid":"u1"}, "data": [] }"#.utf8)
+        let queue = sdk.offlineEventQueue
+        let reservation = await queue.reserve(body: body, generation: queue.generationToken())
+        await queue.release(try XCTUnwrap(reservation))
+        await sdk.flushQueue()
+        XCTAssertEqual(server.recorded.map(\.path), ["/event"])
+        XCTAssertEqual(server.recorded.first?.rawBody, body)
+        XCTAssertEqual(user(of: try XCTUnwrap(server.recorded.first?.rawBody)), ["uid": "u1"])
+        XCTAssertEqual(sessions.snapshot(customUser: nil).user.ses, "current-session")
+        await queue.stop()
+    }
+
+    func testQueuedUidOnlyBodyDoesNotWaitForSessionInitializer() async throws {
+        let fixture = TemporarySDKFixture()
+        let sdk = fixture.initialize()
+        await sdk.offlineEventQueue.stop()
+        try await sdk.restoreUserId("u1")
+        let initializer = try await sessions.beginRequest(customUser: nil, generation: sessions.generation)
+        let server = try RecordingServer()
+        try await server.start()
+        defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        let body = Data(#"{ "user": {"uid":"u1"}, "data": [] }"#.utf8)
+        let queue = sdk.offlineEventQueue
+        let reservation = await queue.reserve(body: body, generation: queue.generationToken())
+        await queue.release(try XCTUnwrap(reservation))
+        let flush = Task { await queue.flush() }
+        let sent = await server.waitFor(1, timeout: 0.5)
+        sessions.finish(initializer)
+        await flush.value
+        XCTAssertEqual(sent.count, 1, "a known uid does not wait for another request to initialize a session")
+        XCTAssertEqual(server.recorded.first?.rawBody, body)
+        await queue.stop()
     }
 
     /// A body stored for "u1" without a session never takes the session of a later uid.

@@ -559,17 +559,6 @@ internal class GravityRepository {
                     body["user"] = try JSONSerialization.jsonObject(with: jsonEncoder.encode(request.user))
                     proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
                 }
-            } else if user["ses"] as? String == nil,
-                      let uid = user["uid"] as? String, uid == session.user.uid {
-                _ = await sessionManager.getUserId()
-                try Task.checkCancellation()
-                let current = sessionManager.snapshot(customUser: nil).user
-                if uid == current.uid, let currentSession = current.ses {
-                    var sameUser = user
-                    sameUser["ses"] = currentSession
-                    body["user"] = sameUser
-                    proposed = try JSONSerialization.data(withJSONObject: body, options: [.prettyPrinted, .sortedKeys])
-                }
             }
             guard let value = try await queue.resolveBody(id: entry.id, body: proposed, generation: generation) else {
                 throw CancellationError()
