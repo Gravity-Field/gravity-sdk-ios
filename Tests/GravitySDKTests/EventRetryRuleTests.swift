@@ -173,7 +173,7 @@ final class EventRetryRuleTests: XCTestCase {
         await q.flush()
         let sends = await sender.count
         let pending = await q.pendingCount()
-        XCTAssertEqual(sends, 6, "the tenth attempt drops A and the same pass delivers B")
+        XCTAssertEqual(sends, 6, "the tenth overload attempt drops A and the same pass delivers B")
         XCTAssertEqual(pending, 0)
         XCTAssertEqual(sink.reports, [.dropped(.retryBudget, count: 1, errors: ["HTTP 503"])])
         await q.stop()
@@ -380,7 +380,7 @@ final class EventRetryRuleTests: XCTestCase {
         await q.stop()
     }
 
-    func testOnlineSuccessDoesNotRestartServerLadder() async throws {
+    func testOnlineSuccessDoesNotRestartOverloadLadder() async throws {
         try write([entry("a")])
         let sender = ScriptedSender([.success(.status(503)), .success(.ok())], fallback: .success(.status(503)))
         let q = queue(sender)
@@ -388,7 +388,7 @@ final class EventRetryRuleTests: XCTestCase {
         _ = await q.submit(body: eventBody("b"), generation: q.generationToken())
         await q.flush()
         let remaining = await q.pauseRemainingForTests()
-        XCTAssertEqual(remaining, 15, accuracy: 0.001, "an online 2xx only removes its entry (S10)")
+        XCTAssertEqual(remaining, 15, accuracy: 0.001, "an online /event 2xx does not reset an overload ladder")
         await q.stop()
     }
 

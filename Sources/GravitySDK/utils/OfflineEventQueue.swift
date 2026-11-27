@@ -58,6 +58,8 @@ internal actor OfflineEventQueue {
     /// The deferred sends of one pass start at least this far apart on `clock` (row 19): at most
     /// 5 per second. An online send is not paced.
     static let paceInterval: TimeInterval = 0.2
+    /// A delivery after an entry's latest refusal is evidence for at most ten minutes.
+    static let evidenceWindow: TimeInterval = 600
 
     /// A queued `/event` body. The address is not stored: it is a route read at
     /// send time, so a changed `proxyUrl` applies to entries already queued.
@@ -94,6 +96,7 @@ internal actor OfflineEventQueue {
         let task: Task<EventDeliveryResponse, Error>?
         let initial: Bool
         let persisted: Bool
+        var sentAt: TimeInterval? = nil
     }
     /// Returns every HTTP answer; throws only for transport, cancellation and invalid address.
     typealias Sender = @Sendable (Entry) async throws -> EventDeliveryResponse
@@ -145,6 +148,15 @@ internal actor OfflineEventQueue {
     private var unreportedExpired = 0
     private var unreportedOverflow = 0
     private var entries: [Entry] = []
+    struct FailureMark {
+        let markedAt: TimeInterval
+        let kind: EventFailureKind
+        var personalStep = 0
+        var retryAt: TimeInterval?
+    }
+    /// Failures and `/event` delivery evidence for this setup, in memory on `clock`.
+    private var failureMarks: [UUID: FailureMark] = [:]
+    private var lastEventDeliveredAt: TimeInterval?
     private var loaded = false
     private var processLifetimes: [UUID: UUID] = [:]
     private var clearNeedsPersistence = false
@@ -245,6 +257,10 @@ internal actor OfflineEventQueue {
 
     func pauseKindForTests() -> EventQueuePause.Kind? { pause.kind() }
     func pauseRemainingForTests() -> TimeInterval { pause.remaining() }
+    func configurationEvidenceForTests() -> (marks: [UUID: FailureMark], deliveredAt: TimeInterval?) {
+        applyConfigurationChanges()
+        return (failureMarks, lastEventDeliveredAt)
+    }
     /// Tests: what the path monitor would report.
     func networkPathChangedForTests(_ satisfied: Bool) async { await networkChanged(satisfied) }
 
@@ -666,7 +682,8 @@ internal actor OfflineEventQueue {
 
     /// One pass. The drops of its sends go out as one summary per reason and status when the
     /// pass ends, however it ends (done, stopped, cleared, cancelled or in the background).
-    /// A pass sends entries in order until one fails or a pause begins: after a network, server
+    /// A pass picks the oldest eligible unmarked entry, then marked entries in age order,
+    /// until one fails or a pause begins: after a network, server
     /// or local failure the entry stays and the pass stops; a delivered, rejected or damaged
     /// entry, or one dropped by the retry budget, leaves and the pass goes on (S7).
     /// Sends start at least `paceInterval` apart on `clock` (row 19); the wait is not a pause.
@@ -685,9 +702,11 @@ internal actor OfflineEventQueue {
             // Only rewrites (restamp, attempts) may stay unsaved while sending.
             if removalUnsaved { return }
             if pause.remaining() > 0 { return }
-            guard let entry = entries.first(where: {
+            let eligible = entries.filter {
                 !attempted.contains($0.id) && !reserved.contains($0.id) && flights[$0.id] == nil && !terminal.contains($0.id)
-            }) else { return }
+                    && (failureMarks[$0.id]?.retryAt ?? -.infinity) <= clock()
+            }
+            guard let entry = eligible.first(where: { failureMarks[$0.id] == nil }) ?? eligible.first else { return }
             if let wait = paceWait(since: lastSendAt) {
                 await waitForPace(wait)
                 // The interval is over, even by a clock that stood still or moved back. What
@@ -746,7 +765,7 @@ internal actor OfflineEventQueue {
             // Keep the live send in its caller's task: cancellation from the
             // HTTP log listener must still cancel that caller. Clear invalidates
             // its result; an online request already on the wire cannot be recalled.
-            flights[entry.id] = Flight(task: nil, initial: true, persisted: persisted)
+            flights[entry.id] = Flight(task: nil, initial: true, persisted: persisted, sentAt: clock())
             do { result = .success(try await sender(entry)) }
             catch { result = .failure(error) }
         } else {
@@ -755,12 +774,13 @@ internal actor OfflineEventQueue {
                 guard generation == self.generationToken(), self.entries.contains(where: { $0.id == entry.id }) else {
                     throw CancellationError()
                 }
+                self.flights[entry.id]?.sentAt = self.clock()
                 return try await sender(entry)
             }
             flights[entry.id] = Flight(task: task, initial: false, persisted: persisted)
             result = await withTaskCancellationHandler(operation: { await task.result }, onCancel: { task.cancel() })
         }
-        flights.removeValue(forKey: entry.id)
+        let sentAt = flights.removeValue(forKey: entry.id)?.sentAt
         let deferred = !initial
         let current = generation == generationToken() && (!persisted || entries.contains(where: { $0.id == entry.id }))
         if case .failure(let error) = result, ReportPolicy.isCancellation(error) {
@@ -780,9 +800,19 @@ internal actor OfflineEventQueue {
         let failure = notSent != nil ? nil : EventDeliveryClassifier.classify(response: response, error: failureError, now: now())
         let description = failureDescription(response: response, error: failureError)
         guard current else {
-            // Cleared (or removed) while on the wire: the answer is ignored. Only a TLS or local
-            // failure, which is about the device, is still reported.
+            // Clear invalidates the answer. Eviction of an online entry preserves the server's
+            // outcome, while keeping the caller's previous nil-response semantics.
             if let failure, !damaged { reportDeviceFailure(failure, description: description) }
+            if initial, generation == generationToken() {
+                if response != nil, failure == nil, let sentAt {
+                    recordDelivery(sentAt: sentAt, configuration: configuration, deferred: false)
+                } else if let failure, !damaged, failure.kind == .server || failure.kind == .local {
+                    pause.server(overload: failure.overload)
+                    if failure.kind == .server {
+                        reportIncident(.server, status: failure.status, retryAfter: nil)
+                    }
+                }
+            }
             return AttemptOutcome()
         }
         // Whether the entry is in the queue now: a refused write may just have been made up for.
@@ -806,20 +836,17 @@ internal actor OfflineEventQueue {
             return AttemptOutcome()
         }
         guard let failure else {
-            if queued {
-                forget(entry.id)
-                // Only a delivery from the queue restarts the ladders and ends an incident (S10).
-                if deferred { pause.delivered(); reportedIncidents.removeAll() }
-            }
+            if queued { forget(entry.id) }
+            if let sentAt { recordDelivery(sentAt: sentAt, configuration: configuration, deferred: deferred) }
             return AttemptOutcome(body: response?.body)
         }
         // A failed attempt alone is never reported: network failures are silent, TLS is one
-        // shared warning, a local failure is reported by type, drops go into the summary.
+        // shared warning, a non-personal local failure is reported by type, drops go into the summary.
         guard queued else {
             reportUnqueued(failure, description: description, queueTried: rewriteProcess != nil, drops: &drops)
             return AttemptOutcome()
         }
-        reportDeviceFailure(failure, description: description)
+        if failure.kind != .local { reportDeviceFailure(failure, description: description) }
         switch failure.kind {
         case .network:
             // Online callers share one pause: an online network failure only pauses an idle queue,
@@ -834,8 +861,8 @@ internal actor OfflineEventQueue {
             pause.retryAfter(wait)
             reportIncident(.retryAfter, status: failure.status, retryAfter: wait)
         case .configuration:
-            // Not this entry's fault: every entry would get the same answer. Nothing is counted
-            // or dropped, and an online event stays queued (decision 5).
+            // The first refusal keeps an online or queued event (decision 5). A repeated
+            // refusal after another /event was delivered recently rejects only this entry.
             // Take a change marked meanwhile first, then compare with what was taken: a change
             // marked after the comparison cannot slip under this pause.
             applyConfigurationChanges()
@@ -844,6 +871,15 @@ internal actor OfflineEventQueue {
                 // tried at once. A pass goes on; an online entry waits for the woken pass (S9).
                 return AttemptOutcome(goOn: true)
             }
+            let time = clock()
+            if let mark = failureMarks[entry.id], let delivered = lastEventDeliveredAt,
+               delivered > mark.markedAt, time - delivered <= Self.evidenceWindow {
+                drops.add(.rejected, status: failure.status, error: description)
+                forget(entry.id)
+                return AttemptOutcome()
+            }
+            failureMarks[entry.id] = FailureMark(markedAt: time, kind: failure.kind,
+                personalStep: failureMarks[entry.id]?.personalStep ?? 0)
             pauseState.configuration()
             // Only while this pause is the one running. The repository admits the type at
             // most once per launch, allowing a later pause to repeat an undelivered report.
@@ -851,7 +887,40 @@ internal actor OfflineEventQueue {
                 report(.configurationPause(status: failure.status ?? 0))
             }
         case .server, .local:
-            if countFailure(entry.id, description: description, drops: &drops) { return AttemptOutcome() }
+            if failure.overload {
+                if countFailure(entry.id, description: description, drops: &drops) { return AttemptOutcome() }
+                // Preserve what was learned about the entry, but shared backpressure replaces
+                // its personal deadline and cannot be cut short by a delivered event.
+                failureMarks[entry.id]?.retryAt = nil
+                pause.server(overload: true)
+                if !deferred { reportIncident(.server, status: failure.status, retryAfter: nil) }
+                return AttemptOutcome()
+            }
+            applyConfigurationChanges()
+            let currentConfiguration = appliedConfiguration == configuration
+            let time = clock()
+            let previous = currentConfiguration ? failureMarks[entry.id] : nil
+            let freshEvidence = lastEventDeliveredAt.map { time - $0 <= Self.evidenceWindow } ?? false
+            let sandwich = previous.map { mark in lastEventDeliveredAt.map { $0 > mark.markedAt } ?? false } ?? false
+            let sticky = previous.map { ($0.kind == .server || $0.kind == .local) && $0.personalStep > 0 } ?? false
+            let personal = currentConfiguration && freshEvidence && (sandwich || sticky)
+            if !personal { reportDeviceFailure(failure, description: description) }
+            if countFailure(entry.id, description: description, drops: &drops) {
+                if personal { reportDeviceFailure(failure, description: description) }
+                return AttemptOutcome()
+            }
+            if currentConfiguration {
+                var mark = FailureMark(markedAt: time, kind: failure.kind, personalStep: previous?.personalStep ?? 0)
+                if personal {
+                    mark.retryAt = time + pauseState.serverDelay(step: mark.personalStep)
+                    mark.personalStep = min(mark.personalStep + 1, EventQueuePause.serverSteps.count - 1)
+                    failureMarks[entry.id] = mark
+                    return AttemptOutcome(goOn: true)
+                }
+                failureMarks[entry.id] = mark
+            }
+            // A stale configuration skips only the per-entry state: the failure still counts,
+            // reports and pauses the queue by the original server/local rule.
             // A running server pause keeps its step and end; a longer pause of another kind stays.
             pause.server()
             // One warning per incident, for an online server answer, while the server pause runs.
@@ -862,7 +931,20 @@ internal actor OfflineEventQueue {
         return AttemptOutcome()
     }
 
-    /// The part of a failure that is about the device, reported whatever happens to the entry:
+    /// A late answer is evidence of the request's send time, and cannot recover a newer pause.
+    private func recordDelivery(sentAt: TimeInterval, configuration: UInt64, deferred: Bool) {
+        let kind = pause.kind()
+        guard appliedConfiguration == configuration else { return }
+        lastEventDeliveredAt = max(lastEventDeliveredAt ?? sentAt, sentAt)
+        let liftsPause = pause.endsOnEventDelivery(sentAt: sentAt)
+        if liftsPause || (deferred && kind != .server && kind != .configuration) {
+            pause.delivered()
+            reportedIncidents.removeAll()
+        }
+        if liftsPause { scheduleWake { await $0.wake() } }
+    }
+
+    /// Reports the device part of a failure; personal retries that keep the entry skip this report:
     /// a TLS failure is the shared `.tls` warning, a local failure is reported by its type.
     private func reportDeviceFailure(_ failure: EventFailure, description: String) {
         if failure.tls { report(.tls) }
@@ -929,6 +1011,7 @@ internal actor OfflineEventQueue {
     /// `.storageFailure(.delete, …)` warning (a WRITE when a rewrite is unsaved too, never both).
     /// The repository limits delivered reports per type; the entry is not sent again here.
     private func forget(_ id: UUID) {
+        failureMarks.removeValue(forKey: id)
         terminal.insert(id)
         do { try persist(entries.filter { $0.id != id }, operation: .delete, keepOnFailure: true); terminal.remove(id) }
         catch {
@@ -1167,6 +1250,7 @@ internal actor OfflineEventQueue {
         for (id, flight) in flights where flight.persisted && !kept.contains(id) { flight.task?.cancel() }
         reserved.formIntersection(kept.union(ephemeral))
         entries = next
+        failureMarks = failureMarks.filter { kept.contains($0.key) }
         processLifetimes = processLifetimes.filter { kept.contains($0.key) || ephemeral.contains($0.key) }
     }
 

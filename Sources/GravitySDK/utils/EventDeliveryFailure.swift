@@ -30,6 +30,13 @@ internal struct EventFailure: Equatable {
     let retryAfter: TimeInterval?
     let tls: Bool
 
+    /// Infrastructure/backpressure responses retain the queue-wide server retry rule.
+    var overload: Bool {
+        kind == .server && status.map {
+            [408, 429, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 527, 530].contains($0)
+        } == true
+    }
+
     init(kind: EventFailureKind, status: Int? = nil, retryAfter: TimeInterval? = nil, tls: Bool = false) {
         self.kind = kind
         self.status = status

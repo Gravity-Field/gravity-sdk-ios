@@ -2,10 +2,12 @@ import XCTest
 @testable import GravitySDK
 
 /// Row 6 and decisions 1, 2, 4, 5: 401, 403, 404, 407 and 3xx on `/event` pause the whole queue
-/// (60 s … 1 h) without counting or dropping, reported at most once per launch by the
+/// (60 s … 1 h) without counting on the first refusal, reported at most once per launch by the
 /// repository; an undelivered report may repeat. A new key or section,
 /// a new `proxyUrl` and a host flush end the pause; a repeated `initialize` with the same key
 /// and section, a settings change and a disabled queue's flush do not.
+/// A /event delivery also ends the pause; a repeated refusal after another /event delivery
+/// within ten minutes drops that entry as rejected.
 final class OfflineQueueConfigurationPauseTests: XCTestCase {
     private var root: URL!
     private var file: URL { root.appendingPathComponent("events.json") }

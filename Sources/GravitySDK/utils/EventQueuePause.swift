@@ -9,7 +9,9 @@ import Foundation
 /// its kind. Two exceptions: a running pause of the same kind keeps its step and its end (a later
 /// `Retry-After` extends one), and a server answer always replaces a network pause (the network
 /// is evidently back). A ladder moves one step each time its pause starts; only a delivery from
-/// the queue restarts the server and configuration ladders. What is left of a pause is never
+/// the queue or an online /event ending a server/configuration pause restarts those ladders.
+/// A delivery from an old configuration or during an overload pause does not reset the ladders.
+/// What is left of a pause is never
 /// more than its cap, even after the clock moved back.
 ///
 /// Not thread-safe: the queue actor owns it.
@@ -27,9 +29,12 @@ internal struct EventQueuePause {
     private let clock: @Sendable () -> TimeInterval
     private let jitter: @Sendable () -> Double
     private var current: Kind?
+    private var startedAt: TimeInterval?
     private var deadline: TimeInterval = 0
     private var networkStep = 0
     private var serverStep = 0
+    /// An overload answer can also belong to a longer running configuration pause.
+    private var overloadPause = false
     private var configurationStep = 0
 
     init(clock: @escaping @Sendable () -> TimeInterval, jitter: @escaping @Sendable () -> Double) {
@@ -57,9 +62,27 @@ internal struct EventQueuePause {
     }
 
     /// A server failure (408, 429 or 5xx without `Retry-After`) or a local failure.
-    mutating func server() {
+    mutating func server(overload: Bool = false) {
+        let running = kind()
         let delay = delay(Self.serverSteps, serverStep, cap: Self.serverCap)
-        if begin(.server, delay) { serverStep = next(serverStep, Self.serverSteps) }
+        if begin(.server, delay) {
+            serverStep = next(serverStep, Self.serverSteps)
+            overloadPause = overload
+        } else if overload, running == .server || running == .configuration {
+            overloadPause = true
+        }
+    }
+
+    /// An entry's own retry uses the server ladder and jitter without pausing the queue.
+    func serverDelay(step: Int) -> TimeInterval {
+        delay(Self.serverSteps, step, cap: Self.serverCap)
+    }
+
+    /// Only an event-specific failure is disproved by another event's delivery.
+    mutating func endsOnEventDelivery(sentAt: TimeInterval) -> Bool {
+        let running = kind()
+        guard let startedAt else { return false }
+        return (running == .configuration || running == .server) && !overloadPause && sentAt > startedAt
     }
 
     /// The server asked to wait `seconds` (already clamped). Not a ladder: the wait is exact, and
@@ -84,7 +107,7 @@ internal struct EventQueuePause {
     /// to the foreground): ends a network pause and restarts its ladder, nothing else.
     mutating func networkRecovered() {
         networkStep = 0
-        if current == .network { current = nil }
+        if current == .network { endPause() }
     }
 
     /// A new key, section or route: ends a configuration or network pause and restarts the
@@ -92,7 +115,7 @@ internal struct EventQueuePause {
     /// stay: they are about the server, not this setup.
     mutating func configurationChanged() {
         networkRecovered()
-        if current == .configuration { current = nil }
+        if current == .configuration { endPause() }
     }
 
     /// The host flushes the queue: a network, server or configuration pause ends now, and every
@@ -100,7 +123,7 @@ internal struct EventQueuePause {
     mutating func liftForFlush() -> Bool {
         settle(clock())
         if current == .retryAfter { return false }
-        current = nil
+        endPause()
         return true
     }
 
@@ -110,11 +133,15 @@ internal struct EventQueuePause {
         settle(clock())
         networkStep = 0
         configurationStep = 0
-        if current == .network || current == .configuration { current = nil }
+        if current == .network || current == .configuration { endPause() }
     }
 
-    /// A deferred send was delivered: the network, server and configuration ladders start over.
+    /// A /event was delivered: ends a per-event server or configuration pause and restarts
+    /// the ladders. Overload and Retry-After pauses keep their deadline.
     mutating func delivered() {
+        settle(clock())
+        if current != nil && overloadPause { return }
+        if current == .server || current == .configuration { endPause() }
         networkStep = 0
         serverStep = 0
         configurationStep = 0
@@ -124,9 +151,15 @@ internal struct EventQueuePause {
     private mutating func settle(_ now: TimeInterval) {
         guard let kind = current else { return }
         let left = deadline - now
-        if left <= 0 { current = nil; return }
+        if left <= 0 { endPause(); return }
         let cap = Self.cap(kind)
         if left > cap { deadline = now + cap }
+    }
+
+    private mutating func endPause() {
+        current = nil
+        startedAt = nil
+        overloadPause = false
     }
 
     /// Starts `kind` for `delay` unless a pause that wins is running; returns whether it started.
@@ -139,6 +172,8 @@ internal struct EventQueuePause {
         let end = now + delay
         if !replaceable && deadline >= end { return false }
         current = kind
+        startedAt = now
+        overloadPause = false
         deadline = end
         return true
     }

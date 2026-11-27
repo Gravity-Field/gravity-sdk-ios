@@ -163,4 +163,50 @@ final class EventQueuePauseTests: XCTestCase {
         value.configurationChanged()
         XCTAssertEqual(value.kind(), .server)
     }
+
+    func testOverloadDuringConfigurationPauseKeepsDeadlineAndLadders() {
+        var value = pause()
+        value.configuration()
+        clocks.advance(1)
+        value.server(overload: true)
+        XCTAssertEqual(value.kind(), .configuration)
+        XCTAssertEqual(value.remaining(), 59, accuracy: 0.0001)
+        XCTAssertFalse(value.endsOnEventDelivery(sentAt: clocks.mono + 1))
+        value.delivered()
+        XCTAssertEqual(value.kind(), .configuration, "even a queued delivery cannot end the overload pause")
+        XCTAssertEqual(value.remaining(), 59, accuracy: 0.0001)
+        clocks.advance(59)
+        var server = value
+        value.configuration()
+        XCTAssertEqual(value.remaining(), 120, accuracy: 0.0001, "delivery did not reset the configuration step")
+        server.server()
+        XCTAssertEqual(server.remaining(), 5, accuracy: 0.0001, "the masked overload never advanced the server step")
+        XCTAssertTrue(value.endsOnEventDelivery(sentAt: clocks.mono + 1), "the next pause does not inherit the overload flag")
+        XCTAssertTrue(server.endsOnEventDelivery(sentAt: clocks.mono + 1))
+    }
+
+    func testOverloadConfigurationPauseCanBeFlushedChangedOrCleared() {
+        for operation in ["flush", "change", "clear"] {
+            var value = pause()
+            value.configuration()
+            value.server(overload: true)
+            XCTAssertFalse(value.endsOnEventDelivery(sentAt: clocks.mono + 1))
+            switch operation {
+            case "change": value.configurationChanged()
+            case "clear": value.liftClientPauses()
+            default: XCTAssertTrue(value.liftForFlush())
+            }
+            XCTAssertNil(value.kind())
+            value.configuration()
+            XCTAssertEqual(value.remaining(), operation == "clear" ? 60 : 120, accuracy: 0.0001)
+            XCTAssertTrue(value.endsOnEventDelivery(sentAt: clocks.mono + 1))
+            value.delivered()
+            XCTAssertNil(value.kind())
+        }
+        var server = pause()
+        server.server(overload: true)
+        server.liftClientPauses()
+        XCTAssertEqual(server.kind(), .server)
+        XCTAssertFalse(server.endsOnEventDelivery(sentAt: clocks.mono + 1), "clear keeps a server overload pause")
+    }
 }
