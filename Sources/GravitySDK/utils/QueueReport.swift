@@ -70,6 +70,12 @@ internal enum QueueReport: Equatable, Sendable {
         func queue(_ text: String, _ level: LogMessageLevel, _ extra: [String: String] = [:]) -> Diagnostic {
             Diagnostic(prefix: Self.prefix, text: text, level: level, extra: extra)
         }
+        func configuration(_ status: Int, queuePaused: Bool) -> Diagnostic {
+            // A redirect error may carry no HTTP answer. Keep it in the same 3xx type.
+            let statusText = status > 0 ? String(status) : "3xx"
+            return queue("Event delivery refused by configuration: HTTP \(statusText)", .error,
+                         ["context": queuePaused ? "queue paused" : "sent without the queue"])
+        }
         switch self {
         case .dropped(let reason, let count, let status, let errors):
             let described = errors.prefix(Self.maxDescriptions).map(Self.boundedDescription)
@@ -86,9 +92,9 @@ internal enum QueueReport: Equatable, Sendable {
             let extra = retryAfter.map { ["retryAfterMs": String(Int64(($0 * 1000).rounded()))] } ?? [:]
             return queue(text, .warning, extra)
         case .configurationPause(let status):
-            return queue("Event queue paused: HTTP \(status)", .error)
+            return configuration(status, queuePaused: true)
         case .configurationRefused(let status):
-            return queue("Event delivery refused by configuration: HTTP \(status)", .error)
+            return configuration(status, queuePaused: false)
         case .localFailure(let type):
             return queue("Event send failed locally: \(Self.boundedDescription(type))", .error)
         case .storageFailure(let operation, let type):

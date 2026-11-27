@@ -58,12 +58,15 @@ final class QueueReportRetryTests: XCTestCase {
         }
     }
 
-    private func queue(enabled: Bool = true, status: Int = 401) -> OfflineEventQueue {
+    private func queue(enabled: Bool = true, status: Int = 401, redirectWithoutStatus: Bool = false) -> OfflineEventQueue {
         let clocks = clocks
         let queue = OfflineEventQueue(fileURL: fixture.root.appendingPathComponent("queue-\(queues.count).json"),
             settings: { try! OfflineQueueSettings(enabled: enabled) }, now: { clocks.wall },
             jitter: { 0.5 }, report: { [weak self] in self?.report($0) }, clock: { clocks.mono },
-            monitorFactory: { nil }, send: { _ in .status(status) })
+            monitorFactory: { nil }, send: { _ in
+                if redirectWithoutStatus { throw URLError(.httpTooManyRedirects) }
+                return .status(status)
+            })
         queues.append(queue)
         return queue
     }
@@ -87,7 +90,7 @@ final class QueueReportRetryTests: XCTestCase {
         let queue = queue()
         _ = await queue.submit(body: eventBody(), generation: queue.generationToken())
         await settleReports()
-        XCTAssertEqual(messages, ["[EventQueue] Event queue paused: HTTP 401"])
+        XCTAssertEqual(messages, ["[EventQueue] Event delivery refused by configuration: HTTP 401"])
         await queue.flush()
         await settleReports()
         XCTAssertEqual(messages.count, 2, "a second 401 pause retries the undelivered report")
@@ -102,7 +105,7 @@ final class QueueReportRetryTests: XCTestCase {
         await settleReports()
         await queue.flush()
         await settleReports()
-        XCTAssertEqual(messages, ["[EventQueue] Event queue paused: HTTP 401"])
+        XCTAssertEqual(messages, ["[EventQueue] Event delivery refused by configuration: HTTP 401"])
     }
 
     func testConfigurationRefusalReportRetriesAfter503ThenStopsAfterDelivery() async throws {
@@ -116,16 +119,25 @@ final class QueueReportRetryTests: XCTestCase {
         XCTAssertEqual(messages, Array(repeating: "[EventQueue] Event delivery refused by configuration: HTTP 401", count: 2))
     }
 
-    func testConfigurationReportsUseStatusClassAndKeepPauseAndRefusalDistinct() async throws {
+    func testConfigurationPauseAndUnqueuedRefusalShareOneDeliveredType() async throws {
         let first = queue(status: 401)
         let second = queue(status: 403)
-        let unqueued = queue(enabled: false, status: 404)
+        let unqueued = queue(enabled: false, status: 403)
         for queue in [first, second, unqueued] {
             _ = await queue.submit(body: eventBody(), generation: queue.generationToken())
             await settleReports()
         }
-        XCTAssertEqual(messages, ["[EventQueue] Event queue paused: HTTP 401",
-                                  "[EventQueue] Event delivery refused by configuration: HTTP 404"])
+        XCTAssertEqual(messages, ["[EventQueue] Event delivery refused by configuration: HTTP 401"])
+        XCTAssertEqual(server.recorded.first?.body["extra"] as? [String: String], ["context": "queue paused"])
+    }
+
+    func testRedirectWithoutStatusSharesTheRedirectClassButKeeps4xxSeparate() async throws {
+        for queue in [queue(redirectWithoutStatus: true), queue(enabled: false, status: 307), queue(status: 401)] {
+            _ = await queue.submit(body: eventBody(), generation: queue.generationToken())
+            await settleReports()
+        }
+        XCTAssertEqual(messages, ["[EventQueue] Event delivery refused by configuration: HTTP 3xx",
+                                  "[EventQueue] Event delivery refused by configuration: HTTP 401"])
     }
 
     func testBodyTooLargeReportRetriesAfter503ThenStopsAfterDelivery() async throws {
@@ -197,7 +209,7 @@ final class QueueReportRetryTests: XCTestCase {
         let queue = queue()
         let reservation = await queue.reserve(body: eventBody(), generation: queue.generationToken())
         await queue.release(try XCTUnwrap(reservation))
-        try await assertReportAfterBudgetWindow(message: "[EventQueue] Event queue paused: HTTP 401") {
+        try await assertReportAfterBudgetWindow(message: "[EventQueue] Event delivery refused by configuration: HTTP 401") {
             await queue.flush()
         }
     }

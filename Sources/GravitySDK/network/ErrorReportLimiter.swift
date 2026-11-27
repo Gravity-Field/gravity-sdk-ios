@@ -42,8 +42,8 @@ internal final class ErrorReportLimiter {
     /// Object addresses (`<Foo: 0x600003a1c2e0>`) and hex ids of eight or more characters with a digit.
     private static let hexId = pattern("\\b(?:0x[0-9a-fA-F]+|(?=[0-9a-fA-F]*[0-9])[0-9a-fA-F]{8,})\\b")
     /// `NetworkError.httpError` renders `POST https://h/v2/visit -> 503`; queue texts say `HTTP 503`.
-    /// One pass, so a status class is not itself rewritten by the digit rule.
-    private static let statusOrDigits = pattern("-> ([1-5])[0-9]{2}\\b|\\bHTTP ([1-5])[0-9]{2}\\b|[0-9]+")
+    /// One pass, preserving an already classified status such as a redirect's `HTTP 3xx`.
+    private static let statusOrDigits = pattern("-> ([1-5])(?:[0-9]{2}|xx)\\b|\\bHTTP ([1-5])(?:[0-9]{2}|xx)\\b|[0-9]+")
 
     private static func pattern(_ value: String) -> NSRegularExpression {
         // Constant patterns: a failure here is a programming error caught by the tests.

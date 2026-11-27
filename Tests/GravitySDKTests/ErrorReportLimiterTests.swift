@@ -41,6 +41,11 @@ final class ErrorReportLimiterTests: XCTestCase {
         XCTAssertEqual(ErrorReportLimiter.fingerprint(for: "dropped: HTTP 429, HTTP 400"), "dropped: HTTP 4xx, HTTP 4xx")
     }
 
+    func testFingerprintPreservesAnAlreadyClassifiedStatus() {
+        XCTAssertEqual(ErrorReportLimiter.fingerprint(for: "HTTP 3xx, HTTP 307 -> 4xx -> 404"),
+                       "HTTP 3xx, HTTP 3xx -> 4xx -> 4xx")
+    }
+
     func testStackIsNotPartOfTheType() {
         let l = ErrorReportLimiter(now: { 0 })
         l.complete(l.begin(message: "m", stacktrace: "one")!, outcome: .delivered)
