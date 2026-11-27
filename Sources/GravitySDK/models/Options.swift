@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Options: Codable {
+public struct Options: Codable, Sendable {
     public let isReturnCounter: Bool
     public let isReturnUserInfo: Bool
     public let isReturnAnalyticsMetadata: Bool

@@ -16,6 +16,8 @@ final class SlowStartupPresentationTests: XCTestCase {
     }
 
     @MainActor private func checkSlowStartup(pending: Bool, invalidateRequest: Bool = false) async throws {
+        let previousConfiguration = SdkConfiguration.shared.snapshot
+        defer { SdkConfiguration.shared.update { $0 = previousConfiguration } }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("queue.json")

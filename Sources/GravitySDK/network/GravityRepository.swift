@@ -67,7 +67,8 @@ internal class GravityRepository {
     internal let sessionManager = SessionManager(storage: Prefs.shared)
 
     private var baseUrl: String {
-        return GravitySDK.instance.proxyUrl ?? BASE_URL
+        let config = SdkConfiguration.shared.snapshot
+        return config.proxyUrl ?? BASE_URL
     }
 
     private let urlSession: URLSession
@@ -92,7 +93,10 @@ internal class GravityRepository {
     }
 
     /// Read at every send: the address is a route, never stored with the event.
-    internal var eventEndpoint: String { "\(GravitySDK.instance.proxyUrl ?? BASE_URL)\(EVENT)" }
+    internal var eventEndpoint: String {
+        let config = SdkConfiguration.shared.snapshot
+        return "\(config.proxyUrl ?? BASE_URL)\(EVENT)"
+    }
 
     private static func makeURLSession() -> URLSession {
         let configuration = URLSessionConfiguration.default

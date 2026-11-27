@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ContentSettings: Codable {
+public struct ContentSettings: Codable, Sendable {
     public let skusOnly: Bool
     public let fields: [String]?
     

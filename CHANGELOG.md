@@ -15,6 +15,8 @@
 
 ### Proxy URL
 
+- Apply `setOptions` before `initialize`; previously the call was ignored with an error log.
+- Keep `options` and `contentSettings` across repeated `initialize` calls instead of resetting them to defaults.
 - Send queued events to the proxy URL current at send time, not the one set when they were queued.
 - Keep the proxy URL set with `setOptions` across `initialize`: requests no longer go to the Gravity API directly after a re-initialize. `setOptions(proxyUrl: nil)` removes the proxy, as in 1.3.1 and on Android.
 

@@ -49,6 +49,8 @@ final class ProductsGridVisibilityTests: ProductsGridTestCase {
     }
 
     func testInlineGridImpressionsFollowExternalUIKitScrollViewport() async throws {
+        let previousConfiguration = SdkConfiguration.shared.snapshot
+        defer { SdkConfiguration.shared.update { $0 = previousConfiguration } }
         let loaded = expectation(description: "Inline content loaded")
         let hidden = expectation(description: "Offscreen inline grid stays unreported")
         hidden.isInverted = true

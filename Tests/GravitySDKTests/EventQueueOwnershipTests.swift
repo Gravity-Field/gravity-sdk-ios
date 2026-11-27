@@ -63,6 +63,7 @@ final class EventQueueOwnershipTests: XCTestCase {
         let start = open.identityLifetime.snapshot().processToken
         let stub = GravitySDK.makeUninitializedPlaceholder()
         stub.setOptions(options: nil, contentSettings: nil, proxyUrl: "http://127.0.0.1:9")
+        defer { stub.setOptions(options: nil, contentSettings: nil, proxyUrl: nil) }
         stub.setUser(userId: "stub-user", sessionId: "stub-session")
         let afterSetUser = open.identityLifetime.snapshot().processToken
         XCTAssertNotEqual(afterSetUser, start, "setUser ends the shared lifetime in memory")

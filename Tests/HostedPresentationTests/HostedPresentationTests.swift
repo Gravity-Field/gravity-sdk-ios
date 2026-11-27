@@ -413,6 +413,8 @@ import UIKit
 
     static func run() async {
         guard !started else { return }; started = true
+        let previousConfiguration = SdkConfiguration.shared.snapshot
+        defer { SdkConfiguration.shared.update { $0 = previousConfiguration } }
         await pause(0.5)
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
               let root = scene.windows.first(where: \.isKeyWindow)?.rootViewController,

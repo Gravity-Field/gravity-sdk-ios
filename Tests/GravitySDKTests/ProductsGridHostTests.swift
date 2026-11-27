@@ -5,6 +5,8 @@ import SwiftUI
 @MainActor
 final class ProductsGridHostTests: ProductsGridTestCase {
     func testGridRendersInModalAndBothInlineHosts() async throws {
+        let previousConfiguration = SdkConfiguration.shared.snapshot
+        defer { SdkConfiguration.shared.update { $0 = previousConfiguration } }
         for placement in ["modal", "inlineUIKit", "inlineSwiftUI"] {
             let ready = expectation(description: "Three square cards in \(placement)")
             var fulfilled = false

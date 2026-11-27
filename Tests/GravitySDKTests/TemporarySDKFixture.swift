@@ -1,15 +1,18 @@
 import Foundation
 @testable import GravitySDK
 
-/// Owns the entire outbox directory; no test namespace reaches Application Support.
+/// Owns the outbox directory and configuration scope; keep it alive until async requests finish.
+/// No test namespace reaches Application Support.
 final class TemporarySDKFixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let apiKey: String
     let section: String
+    private let configurationScope: UUID
 
     init(apiKey: String = "test", section: String = "test") {
         self.apiKey = apiKey
         self.section = section
+        configurationScope = Self.captureConfiguration()
     }
 
     @discardableResult
@@ -37,7 +40,36 @@ final class TemporarySDKFixture {
     private static var forcingFixtures = 0
     private static var savedForeground: Bool?
 
+    private struct ConfigurationScope {
+        let id: UUID
+        var previous: SdkConfigurationSnapshot
+    }
+    private static let configurationLock = NSLock()
+    private static var configurationScopes: [ConfigurationScope] = []
+
+    private static func captureConfiguration() -> UUID {
+        configurationLock.lock(); defer { configurationLock.unlock() }
+        let id = UUID()
+        configurationScopes.append(ConfigurationScope(id: id, previous: SdkConfiguration.shared.snapshot))
+        return id
+    }
+
+    private static func restoreConfiguration(_ id: UUID) {
+        configurationLock.lock(); defer { configurationLock.unlock() }
+        guard let index = configurationScopes.firstIndex(where: { $0.id == id }) else { return }
+        let previous = configurationScopes[index].previous
+        if index == configurationScopes.count - 1 {
+            SdkConfiguration.shared.update { $0 = previous }
+        } else {
+            // An expectation or task can release an older fixture after the next one starts.
+            // Preserve the active settings and pass its restoration point to the newer scope.
+            configurationScopes[index + 1].previous = previous
+        }
+        configurationScopes.remove(at: index)
+    }
+
     deinit {
+        Self.restoreConfiguration(configurationScope)
         if forcesForeground {
             Self.foregroundLock.lock()
             Self.forcingFixtures -= 1

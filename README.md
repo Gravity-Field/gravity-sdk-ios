@@ -108,7 +108,7 @@ GravitySDK.instance.setUser(userId: "user-id", sessionId: "session-id")
 GravitySDK.instance.setOptions(
     options: Options(...),
     contentSettings: ContentSettings(...),
-    proxyUrl: url,
+    proxyUrl: url
 )
 ```
 
@@ -117,13 +117,13 @@ GravitySDK.instance.setOptions(
 ```swift
 GravitySDK.instance.trackView(
     pageContext: PageContext(...),
-    viewController: viewController,
+    viewController: viewController
 )
 
 GravitySDK.instance.triggerEvent(
     events: [TriggerEvent(...)],
     pageContext: PageContext(...),
-    viewController: viewController,
+    viewController: viewController
 )
 ```
 
@@ -156,13 +156,13 @@ GravitySDK.instance.sendProductEngagement(engagement: ProductClickEngagement(...
 ```swift
 let response = await GravitySDK.instance.getContentBySelector(
     selector: "selector",
-    pageContext: PageContext(...),
+    pageContext: PageContext(...)
 )
 
 // модель + сырой JSON того же ответа — для собственной отрисовки
 let details: GravityDataResponse<ContentResponse>? = await GravitySDK.instance.getContentBySelectorWithDetails(
     selector: "selector",
-    pageContext: PageContext(...),
+    pageContext: PageContext(...)
 )
 // также getContentByCampaignIdWithDetails(campaignId, pageContext)
 ```
@@ -198,8 +198,13 @@ GravitySDK.instance.sendContentEngagement(
 
 ## Обработка ошибок
 
-Если любой публичный метод SDK вызван до `GravitySDK.initialize(...)`, вызов безопасно игнорируется:
-в лог пишется сообщение об ошибке, а методы, возвращающие значение, возвращают `nil`
+Настройки `setOptions`, `offlineQueueSettings`, `errorReportingEnabled`, `isFetchContentOnTrack`
+и `staleContentTimeout` можно задавать до
+`GravitySDK.initialize(...)`: они применяются и сохраняются при повторной инициализации.
+Методы UID `getUserId`, `setUserIdListener`, `resetUser` и `restoreUserId` также работают до инициализации.
+Если нужно изменить настройки до первой отправки старых записей очереди, вызовите `setOptions()` перед `initialize()`.
+Остальные методы, требующие инициализации, до неё безопасно игнорируются:
+в лог пишется сообщение об ошибке, а методы, возвращающие значение, возвращают `nil`.
 
 Проверить состояние инициализации можно так:
 

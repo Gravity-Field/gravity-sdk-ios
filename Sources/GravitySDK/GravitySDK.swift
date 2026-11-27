@@ -178,11 +178,7 @@ public class GravitySDK {
     internal static func initialize(_ next: GravitySDK, logLevel: LogLevel = .error) {
         GravityLogger.configure(logLevel)
         let previous = _instance
-        // The route survives initialize, as on Flutter and Android: a re-initialize never
-        // bypasses the proxy until the host calls setOptions again.
-        next.proxyUrl = previous?.proxyUrl
         let nextEventQueue = next.offlineEventQueue
-        _ = nextEventQueue.routeChanged(next.proxyUrl)
         // A new key or section may be what the server was waiting for, and the entries of a key
         // that came back are due again. The same ones again change nothing for the server: a
         // pause keeps its time and step, and the queue is only woken (by start).
@@ -193,6 +189,9 @@ public class GravitySDK {
             previous?.repository.sessionManager.invalidate()
         }
         _instance = next
+        // A concurrent setOptions now either targets next or is visible in this snapshot.
+        let config = SdkConfiguration.shared.snapshot
+        _ = nextEventQueue.routeChanged(config.proxyUrl)
         let predecessor = deliveryTransition
         deliveryTransition = Task {
             // Serialize rapid A → B → C reinitializations, even before B has started.
@@ -274,10 +273,11 @@ public class GravitySDK {
         set { Self.trackingConfiguration.timeout = max(0, newValue) }
     }
 
-    private var options = Options()
-    private var contentSettings = ContentSettings()
     internal var logListener: GravityLogListener?
-    internal var proxyUrl: String?
+    internal var proxyUrl: String? {
+        get { SdkConfiguration.shared.snapshot.proxyUrl }
+        set { SdkConfiguration.shared.update { $0.proxyUrl = newValue } }
+    }
     private let notificationPermissionLock = NSLock()
     private var _notificationPermissionStatus = NotificationPermissionStatus.unknown
     internal var notificationPermissionStatus: NotificationPermissionStatus {
@@ -317,25 +317,24 @@ public class GravitySDK {
     /// send time; it stays across later `initialize` calls. Nil removes the proxy (Gravity API),
     /// as on Android and in 1.3.1; on Flutter nil keeps it. Removing it is a route change too.
     /// A new or removed `proxyUrl` ends a configuration or network pause of the event queue (a
-    /// server or `Retry-After` pause stays); the same route again changes nothing. Before the
-    /// first `initialize` the call is ignored, as in 1.3.1: there is no route to keep yet.
+    /// server or `Retry-After` pause stays); the same route again changes nothing. Settings
+    /// apply before the first `initialize` and survive later calls; nil options use defaults.
     public func setOptions(
         options: Options?,
         contentSettings: ContentSettings?,
         proxyUrl: String?
     ) {
-        guard checkInitialized() else { return }
-
-        self.options = options ?? Options()
-        self.contentSettings = contentSettings ?? ContentSettings()
-        self.proxyUrl = proxyUrl
-        // The SDK before `initialize` has no queue and opens none.
-        if isUninitializedPlaceholder { return }
+        let config = SdkConfiguration.shared.update {
+            $0.options = options ?? Options()
+            $0.contentSettings = contentSettings ?? ContentSettings()
+            $0.proxyUrl = proxyUrl
+        }
+        guard Self.isInitialized else { return }
         // Compared with the route the queue saw last, so the same proxyUrl set again (on every
         // screen) lifts nothing. Marked before returning: a configuration answer to a send begun
         // on the old route sets no pause (S9).
-        let queue = offlineEventQueue
-        if queue.routeChanged(proxyUrl) {
+        let queue = Self.instance.offlineEventQueue
+        if queue.routeChanged(config.proxyUrl) {
             queue.markConfigurationChange()
             Task { await queue.configurationMarked() }
         }
@@ -493,11 +492,12 @@ public class GravitySDK {
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: true)
         let target = AutomaticPresentationTarget(viewController)
         return Task {
+            let config = SdkConfiguration.shared.snapshot
             do {
                 guard
                     let campaignIdsResponse = await repository.visit(
                         pageContext: pageContext,
-                        options: options,
+                        options: config.options,
                         customerUser: requestUser,
                         identityGeneration: raisedIdentity.generation,
                         raisedIdentity: raisedIdentity
@@ -544,13 +544,14 @@ public class GravitySDK {
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: false)
         let target = AutomaticPresentationTarget(viewController)
         return Task {
+            let config = SdkConfiguration.shared.snapshot
             do {
                 guard
                     let campaignIdsResponse = await repository.event(
                         events: events,
                         raisedAt: raisedAt,
                         pageContext: pageContext,
-                        options: options,
+                        options: config.options,
                         customerUser: requestUser,
                         identityGeneration: raisedIdentity.generation,
                         raisedIdentity: raisedIdentity,
@@ -622,11 +623,12 @@ public class GravitySDK {
         let submission = eventSubmission()
         let queueIdentity = submission.queue.identityLifetime.snapshot()
         let raisedAt = Date()
+        let config = SdkConfiguration.shared.snapshot
         let request = presentationGate.scoped {
             HeadlessRequest(
                 user: _user, identity: repository.sessionManager.snapshot(customUser: _user),
                 startedAt: ProcessInfo.processInfo.systemUptime,
-                options: options
+                options: config.options
             )
         }
         let response: CampaignIdsResponse?
@@ -696,11 +698,12 @@ public class GravitySDK {
         guard checkInitialized() else { return nil }
 
         let (requestUser, identityGeneration) = identitySnapshot()
+        let config = SdkConfiguration.shared.snapshot
         guard
             let response = await repository.chooseBySelectorWithDetails(
                 selector: selector,
-                options: options,
-                contentSettings: contentSettings,
+                options: config.options,
+                contentSettings: config.contentSettings,
                 customerUser: requestUser,
                 pageContext: pageContext,
                 identityGeneration: identityGeneration,
@@ -723,11 +726,12 @@ public class GravitySDK {
         guard checkInitialized() else { return nil }
 
         let (requestUser, identityGeneration) = identitySnapshot()
+        let config = SdkConfiguration.shared.snapshot
         guard
             let response = await repository.chooseByGroup(
                 group: groupSelector,
-                options: options,
-                contentSettings: contentSettings,
+                options: config.options,
+                contentSettings: config.contentSettings,
                 customerUser: requestUser,
                 pageContext: pageContext,
                 identityGeneration: identityGeneration,
@@ -1023,11 +1027,12 @@ public class GravitySDK {
     ) async -> GravityDataResponse<ContentResponse>? {
         guard checkInitialized() else { return nil }
 
+        let config = SdkConfiguration.shared.snapshot
         guard
             let response = await repository.chooseByCampaignIdWithDetails(
                 campaignId: campaignId,
-                options: options,
-                contentSettings: contentSettings,
+                options: config.options,
+                contentSettings: config.contentSettings,
                 customerUser: requestUser,
                 pageContext: pageContext,
                 identityGeneration: identityGeneration,
