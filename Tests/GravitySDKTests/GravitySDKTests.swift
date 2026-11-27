@@ -441,6 +441,47 @@ final class DurableVisibleImpressionTests: XCTestCase {
         return (url, VisibleImpressionStore(fileURL: url))
     }
 
+    func testProtectionAndDeliveryEndExactlyAtTheirAgeLimits() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("queue.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let created = Date(timeIntervalSince1970: 1_795_262_400)
+        var time = created
+        let store = VisibleImpressionStore(fileURL: url, now: { time })
+        try store.insert(.init(id: UUID(), scope: "A", campaignId: "c", contentId: "event", urls: ["pending"], createdAt: created))
+        time = created.addingTimeInterval(86_400 - 0.001)
+        XCTAssertTrue(store.protects(scope: "A", campaignId: "c"))
+        time = created.addingTimeInterval(86_400)
+        XCTAssertFalse(store.protects(scope: "A", campaignId: "c"))
+        XCTAssertEqual(store.entries.count, 1)
+        time = created.addingTimeInterval(604_800 - 0.001)
+        XCTAssertEqual(store.entries.count, 1)
+        time = created.addingTimeInterval(604_800)
+        XCTAssertTrue(store.entries.isEmpty)
+        try store.prune()
+        let reloaded = VisibleImpressionStore(fileURL: url, now: { time })
+        XCTAssertTrue(reloaded.entries.isEmpty)
+    }
+
+    func testNamespaceFilesExpireExactlyAtDeliveryTtl() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let time = Date(timeIntervalSince1970: 1_795_262_400)
+        for suffix in ["json", "json.corrupt"] {
+            let expired = root.appendingPathComponent("expired." + suffix)
+            let live = root.appendingPathComponent("live." + suffix)
+            for (url, age) in [(expired, 604_800.0), (live, 604_800 - 0.001)] {
+                try Data("[]".utf8).write(to: url)
+                try FileManager.default.setAttributes([.modificationDate: time.addingTimeInterval(-age)], ofItemAtPath: url.path)
+            }
+        }
+        _ = VisibleImpressionStore(fileURL: root.appendingPathComponent("current.json"), now: { time }, scheduleMaintenance: { $0() })
+        for suffix in ["json", "json.corrupt"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("expired." + suffix).path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("live." + suffix).path))
+        }
+    }
+
     func testInitialRestoreWaitHasDeadlineAndCanBeCancelledWithoutInventingProtection() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("queue.json")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

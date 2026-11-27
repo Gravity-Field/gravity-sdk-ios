@@ -82,6 +82,8 @@ func XCTUnwrap<T>(_ value: T?, file: StaticString = #file, line: UInt = #line) t
         try clock.testNamespaceSweepDatesFilesWithImplausibleTimesAndExpiresThemOneTtlLater()
         try clock.testFailedRestampWriteIsRetriedByTheNextPrune()
         try clock.testPlausibleClockStillClampsFutureAndAgesNormally()
-        print("49 Swift core regression cases passed (portable harness)")
+        try durable.testProtectionAndDeliveryEndExactlyAtTheirAgeLimits()
+        try durable.testNamespaceFilesExpireExactlyAtDeliveryTtl()
+        print("51 Swift core regression cases passed (portable harness)")
     }
 }

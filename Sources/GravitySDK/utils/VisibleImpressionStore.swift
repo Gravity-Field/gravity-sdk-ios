@@ -307,7 +307,7 @@ internal final class VisibleImpressionStore {
                 catch { log("Unable to date WRIMP namespace file") }
                 continue
             }
-            guard time.timeIntervalSince(modified) > Self.deliveryTimeToLive else { continue }
+            guard time.timeIntervalSince(modified) >= Self.deliveryTimeToLive else { continue }
             do {
                 try FileManager.default.removeItem(at: candidate)
                 removed += 1

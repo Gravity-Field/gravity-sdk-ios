@@ -39,6 +39,37 @@ final class EventQueueStoreTests: XCTestCase {
 
     // MARK: - Damaged entries and files (row 22)
 
+    func testEntriesExpireAtMaxAgeButLiveOneMillisecondBeforeIt() async throws {
+        let clocks = TestClocks()
+        let expired = entry("expired", createdAt: clocks.wall.addingTimeInterval(-60))
+        let live = entry("live", createdAt: clocks.wall.addingTimeInterval(-59.999))
+        try writeRaw([try json(expired), try json(live)])
+        let sink = QueueReportSink()
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxAge: 60) },
+            now: { clocks.wall }, report: sink.add, monitorFactory: { nil }, send: { _ in .ok() })
+        let pending = await queue.pendingCount()
+        XCTAssertEqual(pending, 1)
+        XCTAssertEqual(try stored().map(\.id), [live.id])
+        XCTAssertEqual(sink.reports, [.dropped(.expired, count: 1)])
+        await queue.stop()
+    }
+
+    func testNamespaceFilesExpireAtMaxAgeButLiveOneMillisecondBeforeIt() async throws {
+        let clocks = TestClocks()
+        let expired = root.appendingPathComponent(String(repeating: "a", count: 64) + ".json")
+        let live = root.appendingPathComponent(String(repeating: "b", count: 64) + ".json")
+        for (url, age) in [(expired, 60.0), (live, 59.999)] {
+            try Data("[]".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: clocks.wall.addingTimeInterval(-age)], ofItemAtPath: url.path)
+        }
+        let queue = OfflineEventQueue(fileURL: file, settings: { try! OfflineQueueSettings(maxAge: 60) },
+            now: { clocks.wall }, monitorFactory: { nil }, send: { _ in .ok() })
+        _ = await queue.pendingCount()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: expired.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: live.path))
+        await queue.stop()
+    }
+
     func testDamagedEntryIsSkippedOthersKept() async throws {
         let a = entry("a", createdAt: synced), b = entry("b", createdAt: synced)
         try writeRaw([try json(a), ["id": "x", "body": 5], try json(b)])

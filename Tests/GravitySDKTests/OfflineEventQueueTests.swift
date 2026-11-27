@@ -601,12 +601,12 @@ extension OfflineEventQueueTests {
         XCTAssertEqual(count, 500)
         let retained = try JSONDecoder().decode([OfflineEventQueue.Entry].self, from: Data(contentsOf: file))
         XCTAssertEqual(retained.map(\.id), Array(entries.suffix(500)).map(\.id), "Overflow keeps newest 500 entries")
-        clock.advance(7 * 24 * 60 * 60)
-        let atBoundary = await queue.pendingCount()
-        XCTAssertEqual(atBoundary, 500, "Flutter retains entries exactly at the max age")
+        clock.advance(7 * 24 * 60 * 60 - 0.001)
+        let beforeBoundary = await queue.pendingCount()
+        XCTAssertEqual(beforeBoundary, 500)
         clock.advance(0.001)
-        let expired = await queue.pendingCount()
-        XCTAssertEqual(expired, 0)
+        let atBoundary = await queue.pendingCount()
+        XCTAssertEqual(atBoundary, 0, "entries expire exactly at the maximum age")
         await queue.stop()
     }
 }

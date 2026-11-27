@@ -1043,7 +1043,7 @@ internal actor OfflineEventQueue {
     }
 
     /// I6: queue files of other API-key/section namespaces cannot be sent by this queue. Once,
-    /// at `start` or the first load, whether the queue is enabled or not, those older than the
+    /// at `start` or the first load, whether the queue is enabled or not, those at least as old as the
     /// delivery TTL are deleted; this file and the files
     /// of queues open in this process stay. Deletion failures are ignored. Nothing is deleted while
     /// the clock is not set. Once it is, a file last changed before it was set or in the future
@@ -1066,7 +1066,7 @@ internal actor OfflineEventQueue {
                 try? manager.setAttributes([.modificationDate: stamp], ofItemAtPath: url.path)
                 continue
             }
-            guard time.timeIntervalSince(modified) > maxAge else { continue }
+            guard time.timeIntervalSince(modified) >= maxAge else { continue }
             try? manager.removeItem(at: url)
         }
     }
@@ -1094,7 +1094,7 @@ internal actor OfflineEventQueue {
         let stamped = entries.map { Self.restamped($0, at: time) }
         let resolvedEntries = try identityLifetime.scoped { try stamped.map { try resolved($0, proposedBody: $0.body) } }
         let live = resolvedEntries.filter { !terminal.contains($0.id) && seen.insert($0.id).inserted }
-        let fresh = live.filter { time.timeIntervalSince($0.createdAt) <= config.maxAge }
+        let fresh = live.filter { time.timeIntervalSince($0.createdAt) < config.maxAge }
         let next = Array(fresh.suffix(config.maxEntries))
         if next != entries {
             unreportedExpired += live.count - fresh.count
