@@ -99,6 +99,24 @@ final class QueueReportRetryTests: XCTestCase {
         XCTAssertEqual(messages.count, 2, "a delivered type stays taken for the launch")
     }
 
+    func testStorageFailureReportsAgainAfterSentryFailure() async throws {
+        failFirstReport()
+        let clocks = clocks
+        let queue = OfflineEventQueue(fileURL: fixture.root.appendingPathComponent("storage.json"),
+            now: { clocks.wall }, report: { [weak self] in self?.report($0) },
+            clock: { clocks.mono }, monitorFactory: { nil },
+            write: { _, _ in throw CocoaError(.fileWriteOutOfSpace) }, send: { _ in .ok() })
+        queues.append(queue)
+        for expectedCount in [1, 2, 2] {
+            _ = await queue.submit(body: eventBody(), generation: queue.generationToken())
+            await settleReports()
+            XCTAssertEqual(messages.count, expectedCount)
+            clocks.advance(60)
+        }
+        XCTAssertEqual(messages, Array(repeating: "[EventQueue] Event queue storage unavailable: write CocoaError", count: 2))
+        XCTAssertTrue(server.recorded.allSatisfy { $0.body["level"] as? String == "error" })
+    }
+
     func testDeliveredConfigurationPauseReportIsSuppressedOnTheNextPause() async throws {
         let queue = queue()
         _ = await queue.submit(body: eventBody(), generation: queue.generationToken())

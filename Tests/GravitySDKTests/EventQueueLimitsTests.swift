@@ -281,7 +281,7 @@ final class EventQueueLimitsTests: XCTestCase {
         await queue.stop()
     }
 
-    /// The second write fails too: the event is lost, the disk failure is one error and the
+    /// The second write fails too: both disk failures reach the repository's limiter and the
     /// online 503 is reported once, as a send outside the queue.
     func testFailedSecondWriteKeepsTheEventOutOfTheQueue() async throws {
         disk.failNext = 2
@@ -290,7 +290,7 @@ final class EventQueueLimitsTests: XCTestCase {
         _ = await queue.submit(body: eventBody("a"), generation: queue.generationToken())
         XCTAssertEqual(disk.writes, 2, "the reserve write and one more")
         XCTAssertEqual(try stored(), [])
-        XCTAssertEqual(storageFailures, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(storageFailures, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 2))
         XCTAssertEqual(incidents, [.serverIncident(status: 503, retryAfter: nil)])
         let kind = await queue.pauseKindForTests()
         XCTAssertNil(kind)
@@ -314,7 +314,7 @@ final class EventQueueLimitsTests: XCTestCase {
         XCTAssertEqual(sends, 3, "each event is sent online once")
         XCTAssertEqual(disk.writes, 4, "a: reserve and one more; b, c: one more only")
         XCTAssertEqual(try stored(), [])
-        XCTAssertEqual(storageFailures, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(storageFailures, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 4))
         XCTAssertEqual(incidents, Array(repeating: .serverIncident(status: 503, retryAfter: nil), count: 3),
                        "one 503 report per lost event")
         let kind = await queue.pauseKindForTests()
@@ -360,7 +360,7 @@ final class EventQueueLimitsTests: XCTestCase {
         await queue.stop()
     }
 
-    func testFailedWriteReportsOncePerLaunch() async throws {
+    func testFailedWritesReachRepositoryAgainAfterBackoff() async throws {
         disk.fails = true
         let sender = ScriptedSender(fallback: .success(.status(503)))
         let queue = makeQueue(sender)
@@ -372,7 +372,8 @@ final class EventQueueLimitsTests: XCTestCase {
         XCTAssertEqual(disk.writes, 4, "after the backoff the second event tries the disk again")
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 0)
-        XCTAssertEqual(storageFailures, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(storageFailures, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 4),
+                       "each failure reaches the repository, which limits delivered reports")
         XCTAssertEqual(incidents.count, 2, "one 503 report per lost event")
         await queue.stop()
     }
@@ -466,7 +467,7 @@ final class EventQueueLimitsTests: XCTestCase {
 
     // MARK: - Row 21: a failed removal after delivery
 
-    func testFailedDeleteAfterDeliveryReportsOnceAndDoesNotResend() async throws {
+    func testFailedDeleteAfterDeliveryReportsFailuresAndDoesNotResend() async throws {
         let entry = OfflineEventQueue.Entry(id: UUID(), createdAt: clocks.wall, body: eventBody("a"))
         try JSONEncoder().encode([entry]).write(to: file)
         let disk = disk!
@@ -477,13 +478,14 @@ final class EventQueueLimitsTests: XCTestCase {
             return response
         }
         await queue.flush()
-        XCTAssertEqual(sink.reports, [.storageFailure(.delete, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.delete, type: "CocoaError"), count: 2))
         await queue.flush()
         clocks.advance(60)
         await queue.flush()
         let sends = await sender.count
         XCTAssertEqual(sends, 1, "a delivered event is not sent again in this process")
-        XCTAssertEqual(sink.reports, [.storageFailure(.delete, type: "CocoaError")], "no second report, no WRITE")
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.delete, type: "CocoaError"), count: 6),
+                       "every failed removal reaches the repository; no WRITE report")
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 0)
 

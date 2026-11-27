@@ -255,13 +255,13 @@ final class QueueReportTests: XCTestCase {
         await queue.stop()
     }
 
-    func testStorageWriteFailureIsReportedOnceAndNetworkFailureIsNot() async throws {
+    func testStorageWriteFailuresReachRepositoryAndNetworkFailureDoesNot() async throws {
         let sink = QueueReportSink()
         let queue = OfflineEventQueue(fileURL: file, report: sink.add, monitorFactory: { nil },
                                       write: { _, _ in throw CocoaError(.fileWriteOutOfSpace) },
                                       send: { _ in throw URLError(.notConnectedToInternet) })
         for _ in 0..<3 { _ = await queue.submit(body: eventBody(), generation: queue.generationToken()) }
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 4))
         await queue.stop()
     }
 
@@ -273,7 +273,7 @@ final class QueueReportTests: XCTestCase {
                                       write: { _, _ in throw CocoaError(.fileWriteNoPermission) },
                                       send: { _ in .ok() })
         await queue.flush()
-        XCTAssertEqual(sink.reports, [.storageFailure(.delete, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.delete, type: "CocoaError"), count: 2))
         await queue.stop()
     }
 

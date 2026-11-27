@@ -643,7 +643,7 @@ extension OfflineEventWireTests {
         XCTAssertEqual(try storedAttempts(fixture), [0])
         let kind = await queue.pauseKindForTests()
         XCTAssertEqual(kind, .network)
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 4))
         fault.fails = false
         await queue.flush()
         let event = try XCTUnwrap(server.recorded.last { $0.path == "/event" }?.body)

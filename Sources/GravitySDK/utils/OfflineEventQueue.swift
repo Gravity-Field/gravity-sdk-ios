@@ -126,8 +126,6 @@ internal actor OfflineEventQueue {
     private var foreground = true
     private let log: @Sendable (String) -> Void
     private nonisolated let report: @Sendable (QueueReport) -> Void
-    /// Storage failures already reported, as (operation, error type), until the next successful write.
-    private var reportedStorageFailures: Set<String> = []
     /// What the unsaved state does to the disk, nil once it is saved: a removal only (DELETE) or
     /// anything else (WRITE). A WRITE is never lowered back to a DELETE before it is saved.
     private var unsaved: StorageOperation?
@@ -928,8 +926,8 @@ internal actor OfflineEventQueue {
     }
 
     /// Removes a delivered, rejected, damaged or spent entry. A refused removal (row 21) is one
-    /// `.storageFailure(.delete, …)` warning per error type until a write succeeds (a WRITE when
-    /// a rewrite is unsaved too, never both), and the entry is not sent again in this process.
+    /// `.storageFailure(.delete, …)` warning (a WRITE when a rewrite is unsaved too, never both).
+    /// The repository limits delivered reports per type; the entry is not sent again here.
     private func forget(_ id: UUID) {
         terminal.insert(id)
         do { try persist(entries.filter { $0.id != id }, operation: .delete, keepOnFailure: true); terminal.remove(id) }
@@ -1173,7 +1171,6 @@ internal actor OfflineEventQueue {
     }
 
     private func storageSaved() {
-        reportedStorageFailures = []
         storageFailures = 0
         storageRetryAt = 0
     }
@@ -1198,7 +1195,7 @@ internal actor OfflineEventQueue {
         (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
     }
 
-    /// A disk failure, never taken for a network failure: one report per operation and type.
+    /// A disk failure, never taken for a network failure: the repository limits its report type.
     /// Each failure in a row doubles the storage backoff (1 s … 60 s, on `clock`).
     private func storageFailed(_ operation: StorageOperation, _ error: Error) {
         storageFailures = min(storageFailures + 1, 30)
@@ -1206,10 +1203,9 @@ internal actor OfflineEventQueue {
         storageFailureNoticed(operation, error)
     }
 
-    /// Reports a disk failure once per operation and type until a write succeeds.
+    /// Hands each disk failure to the repository so an undelivered report can retry.
     private func storageFailureNoticed(_ operation: StorageOperation, _ error: Error) {
         let type = failureDescription(response: nil, error: error)
-        guard reportedStorageFailures.insert("\(operation.rawValue) \(type)").inserted else { return }
         report(.storageFailure(operation, type: type))
     }
 

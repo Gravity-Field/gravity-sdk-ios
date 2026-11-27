@@ -230,7 +230,7 @@ final class EventQueueStoreTests: XCTestCase {
         clocks.advance(120)
         _ = await queue.pendingCount()
         XCTAssertEqual(try stored().first?.createdAt, first)
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 2))
         await queue.stop()
     }
 
@@ -251,7 +251,7 @@ final class EventQueueStoreTests: XCTestCase {
         await queue.flush()
         let sends = await sender.count
         XCTAssertEqual(sends, 1, "the unsaved restamp does not hold delivery")
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 4))
         await queue.stop()
     }
 
@@ -287,7 +287,7 @@ final class EventQueueStoreTests: XCTestCase {
         XCTAssertEqual(reads.count, 3, "the doubled backoff has ended")
         _ = await queue.pendingCount()
         XCTAssertEqual(reads.count, 4, "a host call reads at once")
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 4))
         reads.fails = false
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 1)
@@ -382,7 +382,7 @@ final class EventQueueStoreTests: XCTestCase {
         let sent = await sender.sent.map(\.id)
         XCTAssertEqual(sent, [a.id, b.id])
         XCTAssertEqual(try stored(), [])
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")])
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 2))
         await queue.stop()
     }
 

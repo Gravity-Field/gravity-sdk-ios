@@ -423,8 +423,8 @@ final class EventRetryRuleTests: XCTestCase {
         XCTAssertEqual(try stored()[0].attempts, 0)
         let kind = await q.pauseKindForTests()
         XCTAssertEqual(kind, .network)
-        XCTAssertEqual(sink.reports, [.storageFailure(.write, type: "CocoaError")],
-                       "a disk failure before the send is reported once (S3), not as a delivery failure")
+        XCTAssertEqual(sink.reports, Array(repeating: .storageFailure(.write, type: "CocoaError"), count: 2),
+                       "each disk failure reaches the repository, without a delivery-failure report")
         await q.stop()
     }
 
