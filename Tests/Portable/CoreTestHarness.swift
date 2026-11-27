@@ -70,6 +70,7 @@ func XCTUnwrap<T>(_ value: T?, file: StaticString = #file, line: UInt = #line) t
         try await durable.testInFlightSendCannotExtendProtectionPast24Hours()
         try durable.testByteCapacityEvictsOldestAndKeepsNewestWrimp()
         try durable.testNamespaceSweepIsBoundedAndPreservesFreshCurrentAndUnrelatedFiles()
+        try durable.testSweepRemovesOnlyNamespaceNames()
         try await durable.testExpiredQueueReleasesVisibleReservationWithoutAckFence()
         try durable.testCorruptStoreRecoversWithoutCreatingQuarantine()
         try durable.testUnreadableFileIsPreservedAndRetriedBeforeInsert()
@@ -84,6 +85,6 @@ func XCTUnwrap<T>(_ value: T?, file: StaticString = #file, line: UInt = #line) t
         try clock.testPlausibleClockStillClampsFutureAndAgesNormally()
         try durable.testProtectionAndDeliveryEndExactlyAtTheirAgeLimits()
         try durable.testNamespaceFilesExpireExactlyAtDeliveryTtl()
-        print("51 Swift core regression cases passed (portable harness)")
+        print("52 Swift core regression cases passed (portable harness)")
     }
 }

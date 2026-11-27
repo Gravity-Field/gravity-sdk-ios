@@ -467,18 +467,18 @@ final class DurableVisibleImpressionTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let time = Date(timeIntervalSince1970: 1_795_262_400)
-        for suffix in ["json", "json.corrupt"] {
-            let expired = root.appendingPathComponent("expired." + suffix)
-            let live = root.appendingPathComponent("live." + suffix)
+        for suffix in ["json", "json.tmp", "json.corrupt"] {
+            let expired = root.appendingPathComponent(String(repeating: "a", count: 64) + "." + suffix)
+            let live = root.appendingPathComponent(String(repeating: "b", count: 64) + "." + suffix)
             for (url, age) in [(expired, 604_800.0), (live, 604_800 - 0.001)] {
                 try Data("[]".utf8).write(to: url)
                 try FileManager.default.setAttributes([.modificationDate: time.addingTimeInterval(-age)], ofItemAtPath: url.path)
             }
         }
-        _ = VisibleImpressionStore(fileURL: root.appendingPathComponent("current.json"), now: { time }, scheduleMaintenance: { $0() })
-        for suffix in ["json", "json.corrupt"] {
-            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("expired." + suffix).path))
-            XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent("live." + suffix).path))
+        _ = VisibleImpressionStore(fileURL: root.appendingPathComponent(String(repeating: "c", count: 64) + ".json"), now: { time }, scheduleMaintenance: { $0() })
+        for suffix in ["json", "json.tmp", "json.corrupt"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(String(repeating: "a", count: 64) + "." + suffix).path))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(String(repeating: "b", count: 64) + "." + suffix).path))
         }
     }
 
@@ -604,7 +604,7 @@ final class DurableVisibleImpressionTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: [record, ["broken": true]]).write(to: url)
         let recovered = VisibleImpressionStore(fileURL: url)
         XCTAssertEqual(recovered.entries.count, 1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.appendingPathExtension("corrupt").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: legacyQuarantine.path))
         let recoveredText = String(decoding: try Data(contentsOf: url), as: UTF8.self)
         XCTAssertFalse(recoveredText.contains("private@example.test"))
 
@@ -800,14 +800,14 @@ final class DurableVisibleImpressionTests: XCTestCase {
         let stale = time.addingTimeInterval(-604_801)
         var expired: [URL] = []
         for index in 0..<40 {
-            let file = root.appendingPathComponent("old-\(index)." + (index % 2 == 0 ? "json" : "json.corrupt"))
+            let file = root.appendingPathComponent(String(format: "%064x", index) + (index % 2 == 0 ? ".json" : ".json.corrupt"))
             try Data("private-user-snapshot".utf8).write(to: file)
             try FileManager.default.setAttributes([.modificationDate: stale], ofItemAtPath: file.path)
             expired.append(file)
         }
-        let fresh = root.appendingPathComponent("fresh.json")
+        let fresh = root.appendingPathComponent(String(repeating: "e", count: 64) + ".json")
         let unrelated = root.appendingPathComponent("host.txt")
-        let current = root.appendingPathComponent("current.json")
+        let current = root.appendingPathComponent(String(repeating: "f", count: 64) + ".json")
         try Data("[]".utf8).write(to: fresh)
         try Data("unrelated".utf8).write(to: unrelated)
         try Data("[]".utf8).write(to: current)
@@ -821,6 +821,49 @@ final class DurableVisibleImpressionTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: current.path))
         _ = VisibleImpressionStore(fileURL: current, now: { time }, scheduleMaintenance: { $0() })
         XCTAssertFalse(expired.contains { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    func testSweepRemovesOnlyNamespaceNames() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        let time = Date(timeIntervalSince1970: 1_795_219_200)
+        let own = String(repeating: "a", count: 64) + ".json"
+        let other = String(repeating: "b", count: 64) + ".json"
+        let kept = ["other.json", "notes.txt", "README.corrupt",
+                    String(repeating: "D", count: 64) + ".json",
+                    String(repeating: "a", count: 63) + ".json",
+                    String(repeating: "a", count: 65) + ".json",
+                    "prefix" + other, other + ".bak", other + "\n", other + ".tmp\n", own]
+        let removed = [other, other + ".tmp", other + ".corrupt", own + ".tmp", own + ".corrupt"]
+        for name in kept + removed {
+            let url = root.appendingPathComponent(name)
+            try Data("[]".utf8).write(to: url)
+            try manager.setAttributes([.modificationDate: time.addingTimeInterval(-604_801)], ofItemAtPath: url.path)
+        }
+        let symlink = root.appendingPathComponent(String(repeating: "c", count: 64) + ".json")
+        try manager.createSymbolicLink(at: symlink, withDestinationURL: root.appendingPathComponent("notes.txt"))
+        let live = root.appendingPathComponent(own)
+        _ = VisibleImpressionStore(fileURL: live, now: { time }, scheduleMaintenance: { $0() })
+        for name in kept { XCTAssertTrue(manager.fileExists(atPath: root.appendingPathComponent(name).path)) }
+        for name in removed { XCTAssertFalse(manager.fileExists(atPath: root.appendingPathComponent(name).path)) }
+        let isSymlink = try symlink.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink
+        XCTAssertEqual(isSymlink, true)
+
+        // Own temporary files stay until the TTL; loading immediately removes a legacy quarantine.
+        for suffix in ["tmp", "corrupt"] {
+            let url = live.appendingPathExtension(suffix)
+            try Data("[]".utf8).write(to: url)
+            try manager.setAttributes([.modificationDate: time.addingTimeInterval(-604_800 + 0.001)], ofItemAtPath: url.path)
+        }
+        _ = VisibleImpressionStore(fileURL: live, now: { time }, scheduleMaintenance: { $0() })
+        XCTAssertTrue(manager.fileExists(atPath: live.appendingPathExtension("tmp").path))
+        XCTAssertFalse(manager.fileExists(atPath: live.appendingPathExtension("corrupt").path))
+        _ = VisibleImpressionStore(fileURL: live, now: { time.addingTimeInterval(0.001) }, scheduleMaintenance: { $0() })
+        XCTAssertFalse(manager.fileExists(atPath: live.appendingPathExtension("tmp").path))
+        XCTAssertFalse(manager.fileExists(atPath: live.appendingPathExtension("corrupt").path))
+        XCTAssertTrue(manager.fileExists(atPath: live.path))
     }
 
     func testExpiredQueueReleasesVisibleReservationWithoutAckFence() async throws {
@@ -1022,10 +1065,10 @@ final class VisibleImpressionClockTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        let beforeSync = root.appendingPathComponent("before-sync.json")
-        let ahead = root.appendingPathComponent("ahead.json")
-        let old = root.appendingPathComponent("old.json")
-        let current = root.appendingPathComponent("current.json")
+        let beforeSync = root.appendingPathComponent(String(repeating: "a", count: 64) + ".json")
+        let ahead = root.appendingPathComponent(String(repeating: "b", count: 64) + ".json")
+        let old = root.appendingPathComponent(String(repeating: "c", count: 64) + ".json")
+        let current = root.appendingPathComponent(String(repeating: "d", count: 64) + ".json")
         let early = Date(timeIntervalSince1970: -1_000_000)
         for (file, modified) in [(beforeSync, early), (ahead, synced.addingTimeInterval(3600)),
                                  (old, synced.addingTimeInterval(-604_801)), (current, synced)] {

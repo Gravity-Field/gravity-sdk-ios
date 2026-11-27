@@ -36,6 +36,7 @@ internal final class VisibleImpressionStore {
     private static var sweepOffset = 0
     private static let sweepScanLimit = 256
     private static let sweepRemovalLimit = 32
+    private static let namespaceFilePattern = try! NSRegularExpression(pattern: "^[0-9a-f]{64}\\.json(\\.tmp|\\.corrupt)?$")
 
     private let lock = NSLock()
     private let ioQueue: DispatchQueue
@@ -297,8 +298,10 @@ internal final class VisibleImpressionStore {
             let index = (start + step) % files.count
             Self.sweepOffset = (index + 1) % files.count
             let candidate = files[index]
+            let name = candidate.lastPathComponent
+            let fullName = NSRange(location: 0, length: name.utf16.count)
             guard candidate.standardizedFileURL != fileURL.standardizedFileURL,
-                  ["json", "corrupt"].contains(candidate.pathExtension),
+                  Self.namespaceFilePattern.firstMatch(in: name, range: fullName)?.range == fullName,
                   let values = try? candidate.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
                   values.isRegularFile == true, values.isSymbolicLink != true,
                   let modified = values.contentModificationDate else { continue }
