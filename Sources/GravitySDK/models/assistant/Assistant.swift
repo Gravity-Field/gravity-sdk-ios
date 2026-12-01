@@ -28,11 +28,14 @@ public struct AssistantError: Equatable {
     public let code: AssistantErrorCode
     public let message: String?
     public let httpStatus: Int?
+    /// Error code returned by the Shopping API, if any.
+    public let serverCode: String?
 
-    public init(code: AssistantErrorCode, message: String? = nil, httpStatus: Int? = nil) {
+    public init(code: AssistantErrorCode, message: String? = nil, httpStatus: Int? = nil, serverCode: String? = nil) {
         self.code = code
         self.message = message
         self.httpStatus = httpStatus
+        self.serverCode = serverCode
     }
 }
 

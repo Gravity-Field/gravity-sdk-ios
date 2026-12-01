@@ -35,6 +35,7 @@ public class GravitySDK {
         self.presentationTiming = presentationTiming
         self.apiKey = apiKey
         self.section = section
+        self.assistantController = AssistantController(section: section)
         let store = visibleImpressionStore ?? Self.impressionStore(apiKey: apiKey, section: section)
         let gate = InAppPresentationGate()
         self.presentationGate = gate
@@ -144,6 +145,14 @@ public class GravitySDK {
             previous?.presentationGate.reset()
             previous?.repository.sessionManager.invalidate()
         }
+        if let previous {
+            // The chat of the previous instance belongs to its section and must not stay open.
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { previous.resetAssistantForNewUser() }
+            } else {
+                Task { @MainActor in previous.resetAssistantForNewUser() }
+            }
+        }
         _instance = next
         let predecessor = deliveryTransition
         deliveryTransition = Task {
@@ -211,9 +220,6 @@ public class GravitySDK {
 
     private var options = Options()
 
-    /// Request options for SDK modules that send their own requests, such as assistant analytics.
-    internal var currentOptions: Options { options }
-
     private var contentSettings = ContentSettings()
     internal var logListener: GravityLogListener?
     internal var proxyUrl: String?
@@ -264,7 +270,7 @@ public class GravitySDK {
     }
 
     @MainActor private var assistantPresentation: AssistantHostingController<GravityAssistantContent>?
-    private let assistantController = AssistantController()
+    private let assistantController: AssistantController
 
     private let repository = GravityRepository.instance
     private let contentEventService = ContentEventService.instance
@@ -870,9 +876,21 @@ public class GravitySDK {
         assistantController.actionHandler = handler
     }
 
+    /// Sets the assistant settings; required before `prepareAssistant`.
+    /// Changing the access mode closes the chat and resets the assistant, as a user change does.
+    @MainActor
+    public func setAssistantSettings(_ settings: AssistantSettings) {
+        guard checkInitialized() else { return }
+
+        let previous = assistantController.settings
+        assistantController.settings = settings
+        if let previous, previous.access != settings.access { resetAssistantForNewUser() }
+    }
+
     /// Loads the assistant start screen for the given page.
     /// Show the assistant entry point only after this returns `.ready`.
-    /// The product block builder and the action handler must be registered beforehand.
+    /// Settings, the product block builder and the action handler must be set beforehand.
+    /// `timeoutMillis` covers the campaign request, the user id and the access token.
     @MainActor
     public func prepareAssistant(
         assistantSelector: String,
@@ -896,7 +914,8 @@ public class GravitySDK {
             options: options,
             contentSettings: contentSettings,
             customUser: customUser,
-            identity: identity
+            identity: identity,
+            destination: EventDestination(section: section, apiKey: apiKey, proxyUrl: proxyUrl)
         )
     }
 
@@ -925,6 +944,11 @@ public class GravitySDK {
         let hosting = AssistantHostingController(
             rootView: GravityAssistantContent(
                 controller: assistantController,
+                dialogsList: assistantController.dialogsList,
+                onButtonClick: { [weak self] itemId in
+                    guard let self else { return }
+                    self.performAssistantAction(self.assistantController.planButtonAction(itemId))
+                },
                 onClose: { [weak self] in self?.closeAssistant() }
             )
         )
@@ -994,7 +1018,13 @@ public class GravitySDK {
     ) -> AssistantInteractionResult {
         guard checkInitialized() else { return .notActionable }
 
-        let plan = assistantController.planProductAction(product, action)
+        return performAssistantAction(assistantController.planProductAction(product, action))
+    }
+
+    /// Closes the chat if the plan requires it, then passes the action to the handler once.
+    @MainActor
+    @discardableResult
+    private func performAssistantAction(_ plan: AssistantActionPlan) -> AssistantInteractionResult {
         guard let assistantAction = plan.action else { return plan.result }
 
         let handler = assistantController.actionHandler

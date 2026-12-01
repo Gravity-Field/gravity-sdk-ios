@@ -27,6 +27,15 @@ struct GravitySDKDemoApp: App {
         )
         GravitySDK.instance.setAssistantProductBlockBuilder(AssistantProductBlockBuilderImpl())
         GravitySDK.instance.setAssistantActionHandler(AssistantActionHandlerImpl.shared)
+        GravitySDK.instance.setAssistantSettings(
+            AssistantSettings(
+                access: .guest,
+                resume: AssistantResume(enabled: true),
+                dialogsListEnabled: true,
+                copyEnabled: true,
+                trafficType: .test
+            )
+        )
         GravitySDK.instance.setLogListener { logLevel, message in
             print("GravitySDK \(logLevel): \(message)")
         }

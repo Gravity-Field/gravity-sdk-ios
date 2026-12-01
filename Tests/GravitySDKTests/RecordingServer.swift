@@ -8,6 +8,8 @@ final class RecordingServer: @unchecked Sendable {
     struct Request {
         let path: String
         let body: [String: Any]
+        /// Header values by lowercased name.
+        var headers: [String: String] = [:]
     }
 
     struct Response {
@@ -180,7 +182,13 @@ final class RecordingServer: @unchecked Sendable {
         let path = parts.count > 1 ? String(parts[1]) : ""
         let bodyData = buffer[headerEnd.upperBound..<(headerEnd.upperBound + contentLength)]
         let body = (try? JSONSerialization.jsonObject(with: Data(bodyData))) as? [String: Any] ?? [:]
-        return Request(path: path, body: body)
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            let pair = line.split(separator: ":", maxSplits: 1)
+            guard pair.count == 2 else { continue }
+            headers[pair[0].trimmingCharacters(in: .whitespaces).lowercased()] = pair[1].trimmingCharacters(in: .whitespaces)
+        }
+        return Request(path: path, body: body, headers: headers)
     }
 
     private func respond(_ connection: NWConnection, request: Request) {

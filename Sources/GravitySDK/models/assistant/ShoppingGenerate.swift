@@ -5,9 +5,18 @@ internal struct ShoppingGenerateResponse {
     let threadId: String?
     let resourceId: String?
     let assistantMessageId: String?
+    /// Format of the assistant text in `contents`.
+    let messageFormat: AssistantMessageFormat
     let contents: [ShoppingContent]
     let suggests: [String]
     let events: [ShoppingEngagementEvent]
+    /// Server message id, used when `assistantMessageId` is missing.
+    let messageId: String?
+
+    /// Id of the answer for analytics.
+    var answerId: String? {
+        assistantMessageId?.nonBlank ?? messageId?.nonBlank
+    }
 
     static func fromJson(_ json: JSONValue) -> ShoppingGenerateResponse {
         let response = json["response"]
@@ -17,11 +26,13 @@ internal struct ShoppingGenerateResponse {
             threadId: json["threadId"]?.stringValue,
             resourceId: json["resourceId"]?.stringValue,
             assistantMessageId: json["assistantMessageId"]?.stringValue,
+            messageFormat: AssistantMessageFormat(json["messageFormat"]?.stringValue),
             contents: (response?["contents"]?.arrayValue ?? [])
                 .compactMap(ShoppingContent.fromJson),
             suggests: (ui?["suggests"]?.arrayValue ?? [])
                 .compactMap { $0.stringValue },
-            events: parseShoppingEvents(json["events"])
+            events: parseShoppingEvents(json["events"]),
+            messageId: json["messageId"]?.stringValue
         )
     }
 }
@@ -29,7 +40,8 @@ internal struct ShoppingGenerateResponse {
 internal enum ShoppingContent {
     case message(value: String)
     case products(title: String?, shelfId: String?, products: [ShoppingProduct])
-    case button(value: String, action: String, url: String?)
+    /// Answer button; `payload` keeps all of its original fields.
+    case button(value: String?, action: String, url: String?, payload: [String: JSONValue])
 
     static func fromJson(_ json: JSONValue) -> ShoppingContent? {
         switch json["type"]?.stringValue {
@@ -46,10 +58,13 @@ internal enum ShoppingContent {
             )
 
         case "button":
-            guard let value = json["value"]?.stringValue,
-                  let action = json["action"]?.stringValue
-            else { return nil }
-            return .button(value: value, action: action, url: json["url"]?.stringValue)
+            guard let action = json["action"]?.stringValue else { return nil }
+            return .button(
+                value: json["value"]?.stringValue,
+                action: action,
+                url: json["url"]?.stringValue,
+                payload: json.objectValue ?? [:]
+            )
 
         default:
             return nil

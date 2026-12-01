@@ -1,5 +1,12 @@
 import Foundation
 
+/// Section, API key and proxy of the SDK instance an event belongs to.
+internal struct EventDestination {
+    let section: String
+    let apiKey: String
+    let proxyUrl: String?
+}
+
 internal class GravityRepository {
 
     private let BASE_URL = "https://evs-01.gravityfield.ai/v2"
@@ -96,7 +103,8 @@ internal class GravityRepository {
         options: Options,
         customerUser: User?,
         identityGeneration: UInt64? = nil,
-        raisedIdentity: SessionManager.Snapshot? = nil
+        raisedIdentity: SessionManager.Snapshot? = nil,
+        destination: EventDestination? = nil
     ) async -> CampaignIdsResponse? {
         do {
             let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
@@ -104,7 +112,7 @@ internal class GravityRepository {
                 customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
             defer { sessionManager.finish(identityRequest) }
             let requestBody = EventRequest(
-                sec: GravitySDK.instance.section,
+                sec: destination?.section ?? GravitySDK.instance.section,
                 device: deviceUtils.getDevice(),
                 data: events.map { EventPayload(event: $0, raisedAt: raisedAt) },
                 user: identityRequest.user,
@@ -115,7 +123,8 @@ internal class GravityRepository {
             let response: CampaignIdsResponse = try await performRequest(
                 endpoint: EVENT,
                 method: "POST",
-                body: requestBody
+                body: requestBody,
+                destination: destination
             )
 
             guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
@@ -357,26 +366,41 @@ internal class GravityRepository {
         return sessionManager.isCurrent(request.generation)
     }
 
+    /// Sends to the current SDK instance, or to `destination` if it is set.
     private func performRequest<T: Decodable>(
         endpoint: String,
         method: String,
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        destination: EventDestination? = nil
     ) async throws -> T {
-        let urlString = "\(baseUrl)\(endpoint)"
+        let urlString = "\(destination.map { $0.proxyUrl ?? BASE_URL } ?? baseUrl)\(endpoint)"
         guard let url = URL(string: urlString) else {
             throw NetworkError.invalidURL(urlString)
         }
-        return try await performRequest(url: url, method: method, body: body, authorized: authorized)
+        return try await performRequest(
+            url: url,
+            method: method,
+            body: body,
+            authorized: authorized,
+            apiKey: destination?.apiKey
+        )
     }
 
     private func performRequest<T: Decodable>(
         url: URL,
         method: String,
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        apiKey: String? = nil
     ) async throws -> T {
-        let (data, response) = try await makeRequest(url: url, method: method, body: body, authorized: authorized)
+        let (data, response) = try await makeRequest(
+            url: url,
+            method: method,
+            body: body,
+            authorized: authorized,
+            apiKey: apiKey
+        )
         
         do {
             return try jsonDecoder.decode(T.self, from: data)
@@ -411,14 +435,15 @@ internal class GravityRepository {
         url: URL,
         method: String,
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        apiKey: String? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url)
         request.httpMethod = method
         
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if authorized {
-            request.setValue("Bearer \(GravitySDK.instance.apiKey)", forHTTPHeaderField: "Authorization")
+            request.setValue("Bearer \(apiKey ?? GravitySDK.instance.apiKey)", forHTTPHeaderField: "Authorization")
         }
 
         if let body = body {
