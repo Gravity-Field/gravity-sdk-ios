@@ -36,6 +36,18 @@ private let loaderMinHeight: CGFloat = 40
 private let suggestFontSize: CGFloat = 14
 private let suggestSpacing: CGFloat = 8
 
+/// Image of the assistant set by the app; the built-in avatar if nil.
+private struct AssistantIconKey: EnvironmentKey {
+    static let defaultValue: AssistantIcon? = nil
+}
+
+private extension EnvironmentValues {
+    var assistantIcon: AssistantIcon? {
+        get { self[AssistantIconKey.self] }
+        set { self[AssistantIconKey.self] = newValue }
+    }
+}
+
 /// Assistant screen: the chat and, over it, the list of earlier dialogs.
 /// Product blocks are rendered by the app via `AssistantProductBlockBuilder`.
 internal struct GravityAssistantContent: View {
@@ -43,6 +55,7 @@ internal struct GravityAssistantContent: View {
     @ObservedObject var controller: AssistantController
     @ObservedObject var dialogsList: AssistantDialogsList
     let onButtonClick: (String) -> Void
+    let onRetryPrepare: () -> Void
     let onClose: () -> Void
 
     var body: some View {
@@ -52,6 +65,7 @@ internal struct GravityAssistantContent: View {
                 controller: controller,
                 isVisible: !dialogsList.isOpen,
                 onButtonClick: onButtonClick,
+                onRetryPrepare: onRetryPrepare,
                 onClose: onClose
             )
             .assistantLayer(visible: !dialogsList.isOpen)
@@ -65,6 +79,7 @@ internal struct GravityAssistantContent: View {
             .assistantLayer(visible: dialogsList.isOpen)
         }
         .background(Color.white.ignoresSafeArea())
+        .environment(\.assistantIcon, controller.settings?.icon)
     }
 }
 
@@ -86,6 +101,7 @@ private struct AssistantChat: View {
     @ObservedObject var controller: AssistantController
     let isVisible: Bool
     let onButtonClick: (String) -> Void
+    let onRetryPrepare: () -> Void
     let onClose: () -> Void
 
     @State private var viewport: CGRect = .zero
@@ -125,6 +141,7 @@ private struct AssistantChat: View {
                         startScreen: startScreen,
                         isPreparing: controller.isPreparing || state.isLoadingHistory,
                         errorText: controller.startScreenError,
+                        onRetry: onRetryPrepare,
                         onSuggestTap: { controller.sendSuggestion($0) },
                         onSuggestShown: { controller.onSuggestionShown($0) }
                     )
@@ -153,7 +170,7 @@ private struct AssistantChat: View {
                 enabled: !state.isSending
                     && !state.isLoadingHistory
                     && state.errorText == nil
-                    && (!state.items.isEmpty || startScreen != nil),
+                    && (!state.items.isEmpty || (startScreen != nil && !controller.isPreparing)),
                 onSend: { controller.sendMessage($0) }
             )
         }
@@ -238,6 +255,7 @@ private struct AssistantWelcome: View {
     let startScreen: AssistantStartScreen?
     let isPreparing: Bool
     let errorText: String?
+    let onRetry: () -> Void
     let onSuggestTap: (AssistantSuggestion) -> Void
     let onSuggestShown: (AssistantSuggestion) -> Void
 
@@ -249,20 +267,12 @@ private struct AssistantWelcome: View {
             Spacer()
         } else if startScreen == nil, let errorText {
             Spacer()
-            Text(errorText)
-                .font(.system(size: 15))
-                .foregroundColor(errorColor)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(errorBubbleColor)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .padding(.horizontal, 24)
+            AssistantErrorRow(text: errorText, onRetry: onRetry, centered: true)
             Spacer()
         } else if let startScreen {
             ScrollView {
                 VStack(spacing: 0) {
-                    AssistantAvatar(size: welcomeAvatarSize)
+                    WelcomeImage()
 
                     if !startScreen.title.isEmpty {
                         Text(startScreen.title)
@@ -615,9 +625,12 @@ private struct AnswerButton: View {
 internal struct AssistantErrorRow: View {
     let text: String
     let onRetry: (() -> Void)?
+    var centered = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
+            if centered { Spacer(minLength: 0) }
+
             if let onRetry {
                 Button(action: onRetry) {
                     Image(systemName: "arrow.clockwise")
@@ -687,18 +700,46 @@ private struct AssistantInput: View {
     }
 }
 
+/// The app image in its own size, or the built-in avatar.
+private struct WelcomeImage: View {
+    @Environment(\.assistantIcon) private var icon
+
+    var body: some View {
+        if let icon {
+            Image(uiImage: icon.image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: icon.width, height: icon.height)
+                .clipped()
+        } else {
+            AssistantAvatar(size: welcomeAvatarSize)
+        }
+    }
+}
+
+/// The app image cropped to a circle, or the built-in avatar.
 private struct AssistantAvatar: View {
     let size: CGFloat
 
+    @Environment(\.assistantIcon) private var icon
+
     var body: some View {
-        Image(systemName: "face.smiling")
-            .resizable()
-            .scaledToFit()
-            .foregroundColor(.white)
-            .frame(width: size * 0.6, height: size * 0.6)
-            .frame(width: size, height: size)
-            .background(avatarColor)
-            .clipShape(Circle())
+        if let icon {
+            Image(uiImage: icon.image)
+                .resizable()
+                .scaledToFill()
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+        } else {
+            Image(systemName: "face.smiling")
+                .resizable()
+                .scaledToFit()
+                .foregroundColor(.white)
+                .frame(width: size * 0.6, height: size * 0.6)
+                .frame(width: size, height: size)
+                .background(avatarColor)
+                .clipShape(Circle())
+        }
     }
 }
 

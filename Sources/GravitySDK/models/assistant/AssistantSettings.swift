@@ -1,7 +1,10 @@
 import Foundation
+import UIKit
 
-/// Assistant configuration. `access` is required; everything else is off by default.
+/// Assistant configuration. `selector` and `access` are required; everything else is off by default.
 public struct AssistantSettings {
+    /// Selector of the assistant campaign; the SDK prepares the assistant with it on every tracked view.
+    public let selector: String
     public let access: AssistantAccess
     public let resume: AssistantResume
     /// Shows the list of earlier dialogs in the chat header; available only with guest access.
@@ -9,25 +12,45 @@ public struct AssistantSettings {
     /// Shows the copy action on answers with text.
     public let copyEnabled: Bool
     public let trafficType: AssistantTrafficType
+    /// Image of the assistant; the built-in avatar if nil.
+    public let icon: AssistantIcon?
 
     public init(
+        selector: String,
         access: AssistantAccess,
         resume: AssistantResume = AssistantResume(),
         dialogsListEnabled: Bool = false,
         copyEnabled: Bool = false,
-        trafficType: AssistantTrafficType = .real
+        trafficType: AssistantTrafficType = .real,
+        icon: AssistantIcon? = nil
     ) {
+        self.selector = selector
         self.access = access
         self.resume = resume
         self.dialogsListEnabled = dialogsListEnabled
         self.copyEnabled = copyEnabled
         self.trafficType = trafficType
+        self.icon = icon
+    }
+}
+
+/// Image of the assistant. On the start screen it fills `width` × `height` points, keeping its
+/// proportions and cropping what does not fit; next to answers it is cropped to a circle.
+public struct AssistantIcon {
+    public let image: UIImage
+    public let width: CGFloat
+    public let height: CGFloat
+
+    public init(image: UIImage, width: CGFloat = 88, height: CGFloat = 88) {
+        self.image = image
+        self.width = width
+        self.height = height
     }
 }
 
 /// Restores the last dialog on the first opening after a restart. The dialog is kept for
 /// `ttlMillis` after its last answer; `messageLimit` last messages are loaded, from 1 to 100.
-/// Values out of range make `prepareAssistant` fail with `invalidConfiguration`.
+/// With values out of range the assistant is not prepared.
 public struct AssistantResume: Equatable {
     public let enabled: Bool
     public let ttlMillis: Int64

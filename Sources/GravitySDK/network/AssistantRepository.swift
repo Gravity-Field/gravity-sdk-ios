@@ -129,10 +129,6 @@ internal struct AssistantApiFailure: Equatable {
         self.status = status
         self.serverCode = serverCode
     }
-
-    func toError(_ message: String? = nil) -> AssistantError {
-        AssistantError(code: code, message: message, httpStatus: status, serverCode: serverCode)
-    }
 }
 
 internal enum AssistantApiResult<Value> {

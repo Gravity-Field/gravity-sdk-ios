@@ -7,9 +7,14 @@ private let snackbarBackground = Color(red: 0x99 / 255, green: 0xE2 / 255, blue:
 private let snackbarContentColor = Color(red: 0x05 / 255, green: 0x4F / 255, blue: 0x31 / 255)
 
 private let assistantEntrySelector = "assistant_sdk_entry"
-private let assistantSelector = "assistant_sdk_gate"
 
-/// Demo screen that prepares the assistant on appear and shows the entry button once it is ready.
+private let pageContext = PageContext(
+    type: .homepage,
+    data: [],
+    location: "homepage"
+)
+
+/// Demo screen that tracks its view, which prepares the assistant, and shows the entry button if it is enabled.
 struct AssistantDemoView: View {
 
     @State private var assistantEntryTitle: String?
@@ -45,7 +50,8 @@ struct AssistantDemoView: View {
         .navigationTitle("Assistant demo")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            assistantEntryTitle = await prepareAssistantEntry()
+            GravitySDK.instance.trackView(pageContext: pageContext)
+            assistantEntryTitle = await loadAssistantEntry()
         }
         .onReceive(AssistantActionHandlerImpl.shared.messages) { message in
             snackbarDismiss?.cancel()
@@ -95,16 +101,9 @@ private struct AssistantSnackbar: View {
     }
 }
 
-/// Loads the entry button campaign, then prepares the assistant.
-/// Returns the button title only if the entry is enabled and the assistant is ready.
+/// Loads the entry button campaign; returns the button title if the assistant is enabled, otherwise nil.
 @MainActor
-private func prepareAssistantEntry() async -> String? {
-    let pageContext = PageContext(
-        type: .homepage,
-        data: [],
-        location: "homepage"
-    )
-
+private func loadAssistantEntry() async -> String? {
     let entryResponse = await GravitySDK.instance.getContentBySelector(
         selector: assistantEntrySelector,
         pageContext: pageContext
@@ -114,14 +113,7 @@ private func prepareAssistantEntry() async -> String? {
         print("\(logTag): Assistant entry is disabled")
         return nil
     }
-
-    let result = await GravitySDK.instance.prepareAssistant(
-        assistantSelector: assistantSelector,
-        pageContext: pageContext
-    )
-    print("\(logTag): prepareAssistant: \(result)")
-
-    return result == .ready ? entry.title : nil
+    return entry.title
 }
 
 private func parseAssistantEntry(_ response: ContentResponse?) -> AssistantEntry? {

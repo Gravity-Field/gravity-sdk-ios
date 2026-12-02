@@ -2,14 +2,15 @@ import CryptoKit
 import Foundation
 import SwiftUI
 
-/// Assistant greeting from the campaign matched by `assistantSelector`.
+/// Assistant greeting from the campaign matched by the settings selector.
 internal struct AssistantStartScreen: Equatable {
     let title: String
     let subtitle: String
     let suggests: [String]
 }
 
-/// User identity and page context sent with questions. Fixed on the first question of a dialog.
+/// User identity and page context sent with questions. Captured on the first question of a dialog
+/// and replaced by the result of each successful preparation for the same user.
 internal struct AssistantDialogContext {
     /// Canonical Gravity uid, not the id passed to `setUser`.
     let uid: String
@@ -43,6 +44,15 @@ internal struct AssistantConfig {
     let resumeBinding: ResumeBinding?
 }
 
+/// SDK state a preparation is made with, read when it starts.
+internal struct AssistantPrepareEnvironment {
+    let options: Options
+    let contentSettings: ContentSettings
+    let customUser: User?
+    let identity: SessionManager.Snapshot
+    let destination: EventDestination
+}
+
 /// Outcome of a product or button action check: the result for the app, the action for the handler,
 /// and whether to close the chat first.
 internal struct AssistantActionPlan {
@@ -57,13 +67,16 @@ internal struct AssistantActionPlan {
     }
 }
 
-/// Assistant preparation and dialog state. Preparation only affects the start screen;
-/// an ongoing dialog keeps its own context.
+/// Assistant preparation and dialog state. The last successful preparation provides the start screen
+/// and the context of the ongoing dialog; a failed one keeps it.
 @MainActor
 internal final class AssistantController: ObservableObject {
 
     private static let TAG = "Assistant"
     private static let defaultTitle = "Помощник"
+
+    /// Covers the campaign request, the user id and the access token.
+    private static let prepareTimeoutMillis: Int64 = 10_000
 
     private static let eventClick = "click"
     private static let eventVisibleImpression = "visible_impression"
@@ -143,11 +156,14 @@ internal final class AssistantController: ObservableObject {
         }
     )
 
-    /// Preparation counter; an older preparation must not overwrite the result of a newer one.
+    /// Preparation counter; a newer preparation or a reset makes the result of an older one stale.
     private var generation: Int64 = 0
 
-    /// Reset counter; a preparation interrupted by a reset ends with `cancelled` instead of `superseded`.
-    private var resets: Int64 = 0
+    /// In-flight preparation; cancelled by a newer one or a reset.
+    private var prepareTask: Task<Void, Never>?
+
+    /// Page of the last tracked view; a retry and an opening without preparation use it.
+    private var lastPageContext: PageContext?
 
     /// Dialog epoch; incremented on a new chat or identity change to invalidate product refs.
     private var epoch: Int64 = 0
@@ -210,12 +226,12 @@ internal final class AssistantController: ObservableObject {
     /// Event sends deferred until the chat is shown.
     private var pendingDisplay: [() -> Void] = []
 
-    /// Current start screen configuration; cleared as soon as a new preparation starts.
+    /// Last successful preparation; kept when a later one fails.
     @Published private(set) var config: AssistantConfig?
 
     @Published private(set) var isPreparing = false
 
-    /// Error text shown instead of the greeting when preparation fails.
+    /// Error text shown instead of the greeting when no preparation has succeeded.
     @Published private(set) var startScreenError: String?
 
     @Published private(set) var dialogState = AssistantDialogState()
@@ -223,7 +239,7 @@ internal final class AssistantController: ObservableObject {
     /// Dialog opened from the dialogs list; its chat leads back to the list. Nil for a chat started here.
     @Published private(set) var listDialog: ShoppingDialog?
 
-    /// Context of the current dialog; fixed on the first question.
+    /// Context of the current dialog; captured on the first question.
     private var dialogContext: AssistantDialogContext?
 
     /// Context captured when the chat was opened; used for events before the first question.
@@ -232,7 +248,7 @@ internal final class AssistantController: ObservableObject {
     var productBlockBuilder: AssistantProductBlockBuilder?
     var actionHandler: AssistantActionHandler?
 
-    /// Required before preparation; without it `prepare` fails with `invalidConfiguration`.
+    /// Required before preparation; without it `prepare` is skipped.
     @Published var settings: AssistantSettings?
 
     var copyEnabled: Bool { settings?.copyEnabled == true }
@@ -243,7 +259,9 @@ internal final class AssistantController: ObservableObject {
 
     /// Fully resets the assistant on identity change or dispose.
     func reset() {
-        resets += 1
+        generation += 1
+        prepareTask?.cancel()
+        prepareTask = nil
         config = nil
         isPreparing = false
         startScreenError = nil
@@ -255,15 +273,17 @@ internal final class AssistantController: ObservableObject {
     }
 
     /// Called when the chat is shown. Resets impression tracking and sends events deferred while it was closed.
-    func onAssistantOpened() {
+    /// Without a preparation, one starts for the last tracked page; the opening is reported once it succeeds.
+    func onAssistantOpened(environment: () -> AssistantPrepareEnvironment) {
         reportedImpressions.removeAll()
         pendingTap = nil
         isPresented = true
 
         openContext = dialogContext ?? config?.context
+        if config == nil && !isPreparing && startScreenError == nil { startPreparation(environment) }
         resumeIfNeeded()
 
-        track(.dialogOpen)
+        if openContext != nil { track(.dialogOpen) }
 
         let pending = pendingDisplay
         pendingDisplay.removeAll()
@@ -931,7 +951,7 @@ internal final class AssistantController: ObservableObject {
             return
         }
 
-        dialogContext = context
+        dialogContext = latest(context)
         suggestsAnswer = lastAnswer
         var state = dialogState
         state.items = items
@@ -949,6 +969,12 @@ internal final class AssistantController: ObservableObject {
 
     private func ownerOf(_ context: AssistantDialogContext) -> AssistantAccessOwner {
         AssistantAccessOwner(section: section, uid: context.uid, access: context.access)
+    }
+
+    /// The prepared context if it belongs to the same user as `context`, otherwise `context`.
+    private func latest(_ context: AssistantDialogContext) -> AssistantDialogContext {
+        guard let prepared = config?.context, ownerOf(prepared) == ownerOf(context) else { return context }
+        return prepared
     }
 
     private func wireName(_ trafficType: AssistantTrafficType) -> String {
@@ -1205,124 +1231,144 @@ internal final class AssistantController: ObservableObject {
         return first.isLetter || first.isNumber
     }
 
-    func prepare(
-        assistantSelector: String,
-        pageContext: PageContext,
-        timeoutMillis: Int64,
-        options: Options,
-        contentSettings: ContentSettings,
-        customUser: User?,
-        identity: SessionManager.Snapshot,
-        destination: EventDestination
-    ) async -> AssistantPrepareResult {
-        guard let access = settings?.access else {
-            return invalidConfiguration("Assistant access mode is not set")
-        }
-        if let resumeError = settings?.resume.validationError {
-            return invalidConfiguration(resumeError)
-        }
-        if assistantSelector.trimmingCharacters(in: .whitespaces).isEmpty {
-            return invalidConfiguration("assistantSelector is blank")
-        }
-        if timeoutMillis <= 0 {
-            return invalidConfiguration("timeoutMillis must be positive")
-        }
-        if productBlockBuilder == nil || actionHandler == nil {
-            return invalidConfiguration("Product block builder or action handler is not registered")
-        }
+    /// Prepares the assistant for the tracked `pageContext` in the background; a newer preparation replaces it.
+    func prepare(_ pageContext: PageContext, environment: () -> AssistantPrepareEnvironment) {
+        lastPageContext = pageContext
+        startPreparation(environment)
+    }
 
+    /// Repeats the preparation for the last tracked page after it failed.
+    func retryPrepare(environment: () -> AssistantPrepareEnvironment) {
+        startPreparation(environment)
+    }
+
+    /// Starts a preparation for the last tracked page. Without valid settings, the builder, the handler
+    /// or a tracked page it is skipped; the open chat then shows the preparation error.
+    private func startPreparation(_ environment: () -> AssistantPrepareEnvironment) {
         generation += 1
-        let myGeneration = generation
-        let myResets = resets
-        let startedAt = DispatchTime.now().uptimeNanoseconds
-        config = nil
+        prepareTask?.cancel()
+        prepareTask = nil
+        isPreparing = false
         startScreenError = nil
+
+        if let problem = preparationProblem() {
+            GravityLogger.i(prefix: Self.TAG, "Assistant is not prepared: \(problem)")
+            if isPresented && config == nil { startScreenError = Self.prepareError }
+            return
+        }
+        guard let settings, let pageContext = lastPageContext else { return }
+
+        let myGeneration = generation
+        let environment = environment()
         isPreparing = true
+        prepareTask = Task { [weak self] in
+            guard let self else { return }
+            let prepared = await self.loadConfig(settings, pageContext, environment)
+            guard !Task.isCancelled, myGeneration == self.generation else { return }
 
-        defer {
-            if myGeneration == generation { isPreparing = false }
+            self.prepareTask = nil
+            self.isPreparing = false
+            if let prepared {
+                self.applyConfig(prepared)
+            } else if self.config == nil {
+                self.startScreenError = Self.prepareError
+            }
         }
+    }
 
-        /// Must stay free of suspension points so that a reset cannot run between
-        /// the staleness check and the result.
-        func finish(_ result: () -> AssistantPrepareResult) -> AssistantPrepareResult {
-            if let stale = outdated(myGeneration, myResets) { return stale }
-            let value = result()
-            reportPrepareFailure(value)
-            return value
+    /// Why a preparation cannot start, or nil if it can.
+    private func preparationProblem() -> String? {
+        guard let settings else { return "Assistant settings are not set" }
+        if settings.selector.trimmingCharacters(in: .whitespaces).isEmpty { return "Assistant selector is blank" }
+        if let resumeError = settings.resume.validationError { return resumeError }
+        if productBlockBuilder == nil || actionHandler == nil {
+            return "Product block builder or action handler is not registered"
         }
+        if lastPageContext == nil { return "No tracked view to prepare the assistant for" }
+        return nil
+    }
+
+    /// Makes `prepared` current for the start screen, the ongoing dialog and the open chat.
+    private func applyConfig(_ prepared: AssistantConfig) {
+        config = prepared
+        dialogContext = dialogContext.map { latest($0) }
+        guard isPresented else { return }
+
+        let reportOpen = openContext == nil
+        openContext = dialogContext ?? prepared.context
+        resumeIfNeeded()
+        if reportOpen { track(.dialogOpen) }
+    }
+
+    /// Loads the start screen and the dialog context; nil if the assistant cannot be shown.
+    private func loadConfig(
+        _ settings: AssistantSettings,
+        _ pageContext: PageContext,
+        _ environment: AssistantPrepareEnvironment
+    ) async -> AssistantConfig? {
+        let selector = settings.selector
+        let startedAt = DispatchTime.now().uptimeNanoseconds
 
         let outcome: GravityDataResponse<ContentResponse>?? = await PreparationDeadline.run(
-            timeout: Double(timeoutMillis) / 1000
+            timeout: Double(Self.prepareTimeoutMillis) / 1000
         ) {
             await GravityRepository.instance.chooseBySelectorWithDetails(
-                selector: assistantSelector,
-                options: options,
-                contentSettings: contentSettings,
-                customerUser: customUser,
+                selector: selector,
+                options: environment.options,
+                contentSettings: environment.contentSettings,
+                customerUser: environment.customUser,
                 pageContext: pageContext,
-                identityGeneration: identity.generation
+                identityGeneration: environment.identity.generation
             )
         }
 
-        if Task.isCancelled { return .cancelled }
-
-        if let stale = outdated(myGeneration, myResets) { return stale }
+        if Task.isCancelled { return nil }
 
         guard let chosen = outcome else {
-            return finish { self.timedOut() }
+            return notPrepared("Preparation timed out")
         }
 
         guard let response = chosen?.data else {
-            return finish {
-                .failure(AssistantError(code: .network, message: "No response for \(assistantSelector)"))
-            }
+            return notPrepared("No response for \(selector)")
         }
 
         let variations = response.data.flatMap { $0.payload }
         let rawConfigs = variations.flatMap { $0.contents }.compactMap { $0.custom?.json }
 
         if rawConfigs.isEmpty {
-            return finish { .unavailable(.noMatchingConfiguration) }
+            return notPrepared("No assistant configuration for \(selector)")
         }
 
         if Set(rawConfigs).count > 1 {
-            return finish {
-                self.invalidConfiguration("Several different configurations for \(assistantSelector)")
-            }
+            return notPrepared("Several different configurations for \(selector)")
         }
 
         guard let rawConfig = rawConfigs.first?.data(using: .utf8),
               let json = try? JSONDecoder().decode(JSONValue.self, from: rawConfig),
               let configJson = json.objectValue
         else {
-            return finish { self.invalidConfiguration("Malformed assistant custom.json") }
+            return notPrepared("Malformed assistant custom.json")
         }
 
         guard let enabled = configJson["enabled"] else {
-            return finish { self.invalidConfiguration("Assistant configuration has no enabled flag") }
+            return notPrepared("Assistant configuration has no enabled flag")
         }
 
         if enabled.boolValue != true {
-            return finish { .unavailable(.disabled) }
+            return notPrepared("Assistant is disabled for \(selector)")
         }
 
         let responseUid = response.user?.uid
-        let knownUid = repository.userForRequest(customUser).uid
+        let knownUid = repository.userForRequest(environment.customUser).uid
         let uid = (responseUid?.isEmpty == false ? responseUid : nil)
             ?? (knownUid?.isEmpty == false ? knownUid : nil)
         guard let uid else {
-            return finish {
-                .failure(AssistantError(
-                    code: .invalidResponse,
-                    message: "No user uid for \(assistantSelector)"
-                ))
-            }
+            return notPrepared("No user uid for \(selector)")
         }
 
         let elapsedMillis = Int64((DispatchTime.now().uptimeNanoseconds - startedAt) / 1_000_000)
-        let remainingMillis = timeoutMillis - elapsedMillis
-        let owner = AssistantAccessOwner(section: section, uid: uid, access: access)
+        let remainingMillis = Self.prepareTimeoutMillis - elapsedMillis
+        let owner = AssistantAccessOwner(section: section, uid: uid, access: settings.access)
         var token: AssistantApiResult<String>?
         if remainingMillis > 0 {
             token = await PreparationDeadline.run(timeout: Double(remainingMillis) / 1000) { [accessManager] in
@@ -1330,22 +1376,20 @@ internal final class AssistantController: ObservableObject {
             }
         }
 
-        if Task.isCancelled { return .cancelled }
-
-        if let stale = outdated(myGeneration, myResets) { return stale }
+        if Task.isCancelled { return nil }
 
         switch token {
         case nil:
-            return finish { self.timedOut() }
+            return notPrepared("Preparation timed out")
         case let .failure(failure)?:
-            return finish { .failure(failure.toError("No Shopping API token")) }
+            return notPrepared("No Shopping API token: \(failure.analyticsMessage)")
         case .success?:
             break
         }
 
         var resumeBinding: ResumeBinding?
-        if let resume = settings?.resume, resume.enabled {
-            resumeBinding = await resumer.binding(owner, ttlMillis: resume.ttlMillis)
+        if settings.resume.enabled {
+            resumeBinding = await resumer.binding(owner, ttlMillis: settings.resume.ttlMillis)
         }
 
         let suggests = (configJson["suggests"]?.arrayValue ?? [])
@@ -1356,7 +1400,7 @@ internal final class AssistantController: ObservableObject {
             .campaignId
 
         let title = configJson["title"]?.stringValue
-        let prepared = AssistantConfig(
+        return AssistantConfig(
             startScreen: AssistantStartScreen(
                 title: title?.nonBlank ?? Self.defaultTitle,
                 subtitle: configJson["subtitle"]?.stringValue ?? "",
@@ -1366,42 +1410,20 @@ internal final class AssistantController: ObservableObject {
                 uid: uid,
                 pageContext: pageContext,
                 campaignId: campaignId,
-                customUser: customUser,
-                identity: identity,
-                access: access,
-                options: options,
-                destination: destination
+                customUser: environment.customUser,
+                identity: environment.identity,
+                access: settings.access,
+                options: environment.options,
+                destination: environment.destination
             ),
             resumeBinding: resumeBinding
         )
-
-        return finish {
-            self.config = prepared
-            self.isPreparing = false
-            if self.isPresented { self.resumeIfNeeded() }
-            return .ready
-        }
     }
 
-    /// Shows the preparation error on the start screen; the result is reported to the app, not to analytics.
-    private func reportPrepareFailure(_ result: AssistantPrepareResult) {
-        if case .failure = result { startScreenError = Self.prepareError }
-    }
-
-    /// Returns `cancelled` after a reset, `superseded` if a newer preparation started, or `nil` if still current.
-    private func outdated(_ myGeneration: Int64, _ myResets: Int64) -> AssistantPrepareResult? {
-        if resets != myResets { return .cancelled }
-        if generation != myGeneration { return .superseded }
+    /// Logs why the assistant is not prepared; the reason is not reported to analytics.
+    private func notPrepared(_ reason: String) -> AssistantConfig? {
+        GravityLogger.i(prefix: Self.TAG, "Assistant is not prepared: \(reason)")
         return nil
-    }
-
-    private func timedOut() -> AssistantPrepareResult {
-        .failure(AssistantError(code: .timeout, message: "Preparation timed out"))
-    }
-
-    private func invalidConfiguration(_ message: String) -> AssistantPrepareResult {
-        GravityLogger.i(prefix: Self.TAG, message)
-        return .failure(AssistantError(code: .invalidConfiguration, message: message))
     }
 }
 

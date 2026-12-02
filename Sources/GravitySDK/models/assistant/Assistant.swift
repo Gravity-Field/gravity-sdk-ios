@@ -1,20 +1,7 @@
 import Foundation
 import SwiftUI
 
-public enum AssistantPrepareResult: Equatable {
-    case ready
-    case unavailable(AssistantUnavailableReason)
-    case failure(AssistantError)
-    case cancelled
-    case superseded
-}
-
-public enum AssistantUnavailableReason: Equatable {
-    case noMatchingConfiguration
-    case disabled
-}
-
-public enum AssistantErrorCode: Equatable {
+internal enum AssistantErrorCode: Equatable {
     case invalidConfiguration
     case unauthorized
     case network
@@ -24,25 +11,9 @@ public enum AssistantErrorCode: Equatable {
     case invalidResponse
 }
 
-public struct AssistantError: Equatable {
-    public let code: AssistantErrorCode
-    public let message: String?
-    public let httpStatus: Int?
-    /// Error code returned by the Shopping API, if any.
-    public let serverCode: String?
-
-    public init(code: AssistantErrorCode, message: String? = nil, httpStatus: Int? = nil, serverCode: String? = nil) {
-        self.code = code
-        self.message = message
-        self.httpStatus = httpStatus
-        self.serverCode = serverCode
-    }
-}
-
 public enum AssistantOpenResult: Equatable {
     case opened
     case alreadyOpen
-    case notReady
     case invalidPresenter
 }
 

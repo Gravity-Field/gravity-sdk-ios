@@ -304,7 +304,7 @@ public class GravitySDK {
 
         guard changed else { return }
 
-        // Synchronous on the main thread: a queued reset would cancel a prepareAssistant started right after setUser.
+        // Synchronous on the main thread: a queued reset would cancel a preparation started right after setUser.
         if Thread.isMainThread {
             MainActor.assumeIsolated { resetAssistantForNewUser() }
         } else {
@@ -433,6 +433,7 @@ public class GravitySDK {
         }
     }
 
+    /// Tracks a visit and shows its campaigns; also prepares the assistant for `pageContext`.
     public func trackView(
         pageContext: PageContext,
         viewController: UIViewController? = nil
@@ -457,6 +458,7 @@ public class GravitySDK {
         viewController: UIViewController? = nil
     ) -> Task<Void, Never>? {
         guard checkInitialized() else { return nil }
+        prepareAssistant(pageContext)
 
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: true)
         let target = AutomaticPresentationTarget(viewController)
@@ -548,7 +550,8 @@ public class GravitySDK {
     public func trackViewNoShow(
         pageContext: PageContext
     ) async throws -> GravityDataResponse<ContentResponse>? {
-        try await fetchCampaignWithoutPresentation(pageContext: pageContext, events: nil)
+        prepareAssistant(pageContext)
+        return try await fetchCampaignWithoutPresentation(pageContext: pageContext, events: nil)
     }
 
     /// Sends events and resolves content with the same semantics as trackViewNoShow.
@@ -876,41 +879,39 @@ public class GravitySDK {
         assistantController.actionHandler = handler
     }
 
-    /// Sets the assistant settings; required before `prepareAssistant`.
-    /// Changing the access mode closes the chat and resets the assistant, as a user change does.
+    /// Sets the assistant settings; the assistant is prepared on tracked views only after it.
+    /// Changing the selector or the access mode closes the chat and resets the assistant, as a user change does.
     @MainActor
     public func setAssistantSettings(_ settings: AssistantSettings) {
         guard checkInitialized() else { return }
 
         let previous = assistantController.settings
         assistantController.settings = settings
-        if let previous, previous.access != settings.access { resetAssistantForNewUser() }
+        if let previous, previous.selector != settings.selector || previous.access != settings.access {
+            resetAssistantForNewUser()
+        }
     }
 
-    /// Loads the assistant start screen for the given page.
-    /// Show the assistant entry point only after this returns `.ready`.
-    /// Settings, the product block builder and the action handler must be set beforehand.
-    /// `timeoutMillis` covers the campaign request, the user id and the access token.
-    @MainActor
-    public func prepareAssistant(
-        assistantSelector: String,
-        pageContext: PageContext,
-        timeoutMillis: Int64 = 10_000
-    ) async -> AssistantPrepareResult {
-        guard checkInitialized() else {
-            return .failure(AssistantError(
-                code: .invalidConfiguration,
-                message: "GravitySDK is not initialized"
-            ))
+    /// Prepares the assistant for a tracked page on the main thread; skipped until the settings are set.
+    private func prepareAssistant(_ pageContext: PageContext) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { startAssistantPreparation(pageContext) }
+        } else {
+            Task { @MainActor in startAssistantPreparation(pageContext) }
         }
+    }
 
+    @MainActor
+    private func startAssistantPreparation(_ pageContext: PageContext) {
+        assistantController.prepare(pageContext) { assistantPrepareEnvironment() }
+    }
+
+    /// SDK state for an assistant preparation.
+    private func assistantPrepareEnvironment() -> AssistantPrepareEnvironment {
         let (customUser, identity) = presentationGate.scoped {
             (_user, repository.sessionManager.snapshot(customUser: _user))
         }
-        return await assistantController.prepare(
-            assistantSelector: assistantSelector,
-            pageContext: pageContext,
-            timeoutMillis: timeoutMillis,
+        return AssistantPrepareEnvironment(
             options: options,
             contentSettings: contentSettings,
             customUser: customUser,
@@ -919,6 +920,8 @@ public class GravitySDK {
         )
     }
 
+    /// Opens the assistant chat. Until the first preparation for a tracked view succeeds,
+    /// the chat shows its progress or error.
     @MainActor
     @discardableResult
     public func openAssistant(viewController: UIViewController? = nil) -> AssistantOpenResult {
@@ -927,11 +930,6 @@ public class GravitySDK {
         if lockPresentationByAssistant {
             GravityLogger.i(prefix: Self.TAG, "Assistant is already presented")
             return .alreadyOpen
-        }
-
-        if assistantController.config == nil && assistantController.dialogState.items.isEmpty {
-            GravityLogger.i(prefix: Self.TAG, "Assistant is not prepared")
-            return .notReady
         }
 
         guard let presenter = viewController ?? getTopViewController(),
@@ -948,6 +946,10 @@ public class GravitySDK {
                 onButtonClick: { [weak self] itemId in
                     guard let self else { return }
                     self.performAssistantAction(self.assistantController.planButtonAction(itemId))
+                },
+                onRetryPrepare: { [weak self] in
+                    guard let self else { return }
+                    self.assistantController.retryPrepare { self.assistantPrepareEnvironment() }
                 },
                 onClose: { [weak self] in self?.closeAssistant() }
             )
@@ -972,7 +974,7 @@ public class GravitySDK {
         lockPresentationByAssistant = true
         presenter.present(hosting, animated: true)
 
-        assistantController.onAssistantOpened()
+        assistantController.onAssistantOpened { assistantPrepareEnvironment() }
 
         return .opened
     }

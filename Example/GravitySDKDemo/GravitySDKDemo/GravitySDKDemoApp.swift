@@ -29,6 +29,7 @@ struct GravitySDKDemoApp: App {
         GravitySDK.instance.setAssistantActionHandler(AssistantActionHandlerImpl.shared)
         GravitySDK.instance.setAssistantSettings(
             AssistantSettings(
+                selector: "assistant_sdk_gate",
                 access: .guest,
                 resume: AssistantResume(enabled: true),
                 dialogsListEnabled: true,
