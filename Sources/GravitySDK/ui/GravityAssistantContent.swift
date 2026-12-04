@@ -37,14 +37,14 @@ private let suggestFontSize: CGFloat = 14
 private let suggestSpacing: CGFloat = 8
 
 /// Image of the assistant set by the app; the built-in avatar if nil.
-private struct AssistantIconKey: EnvironmentKey {
-    static let defaultValue: AssistantIcon? = nil
+private struct AssistantImageKey: EnvironmentKey {
+    static let defaultValue: AssistantImage? = nil
 }
 
 private extension EnvironmentValues {
-    var assistantIcon: AssistantIcon? {
-        get { self[AssistantIconKey.self] }
-        set { self[AssistantIconKey.self] = newValue }
+    var assistantImage: AssistantImage? {
+        get { self[AssistantImageKey.self] }
+        set { self[AssistantImageKey.self] = newValue }
     }
 }
 
@@ -79,7 +79,7 @@ internal struct GravityAssistantContent: View {
             .assistantLayer(visible: dialogsList.isOpen)
         }
         .background(Color.white.ignoresSafeArea())
-        .environment(\.assistantIcon, controller.settings?.icon)
+        .environment(\.assistantImage, controller.settings?.image)
     }
 }
 
@@ -702,14 +702,14 @@ private struct AssistantInput: View {
 
 /// The app image in its own size, or the built-in avatar.
 private struct WelcomeImage: View {
-    @Environment(\.assistantIcon) private var icon
+    @Environment(\.assistantImage) private var image
 
     var body: some View {
-        if let icon {
-            Image(uiImage: icon.image)
+        if let image {
+            Image(uiImage: image.image)
                 .resizable()
                 .scaledToFill()
-                .frame(width: icon.width, height: icon.height)
+                .frame(width: image.width, height: image.height)
                 .clipped()
         } else {
             AssistantAvatar(size: welcomeAvatarSize)
@@ -721,11 +721,11 @@ private struct WelcomeImage: View {
 private struct AssistantAvatar: View {
     let size: CGFloat
 
-    @Environment(\.assistantIcon) private var icon
+    @Environment(\.assistantImage) private var image
 
     var body: some View {
-        if let icon {
-            Image(uiImage: icon.image)
+        if let image {
+            Image(uiImage: image.image)
                 .resizable()
                 .scaledToFill()
                 .frame(width: size, height: size)

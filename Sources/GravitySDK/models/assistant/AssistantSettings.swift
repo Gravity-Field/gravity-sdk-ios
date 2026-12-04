@@ -13,7 +13,7 @@ public struct AssistantSettings {
     public let copyEnabled: Bool
     public let trafficType: AssistantTrafficType
     /// Image of the assistant; the built-in avatar if nil.
-    public let icon: AssistantIcon?
+    public let image: AssistantImage?
 
     public init(
         selector: String,
@@ -22,7 +22,7 @@ public struct AssistantSettings {
         dialogsListEnabled: Bool = false,
         copyEnabled: Bool = false,
         trafficType: AssistantTrafficType = .real,
-        icon: AssistantIcon? = nil
+        image: AssistantImage? = nil
     ) {
         self.selector = selector
         self.access = access
@@ -30,13 +30,13 @@ public struct AssistantSettings {
         self.dialogsListEnabled = dialogsListEnabled
         self.copyEnabled = copyEnabled
         self.trafficType = trafficType
-        self.icon = icon
+        self.image = image
     }
 }
 
 /// Image of the assistant. On the start screen it fills `width` × `height` points, keeping its
 /// proportions and cropping what does not fit; next to answers it is cropped to a circle.
-public struct AssistantIcon {
+public struct AssistantImage {
     public let image: UIImage
     public let width: CGFloat
     public let height: CGFloat
