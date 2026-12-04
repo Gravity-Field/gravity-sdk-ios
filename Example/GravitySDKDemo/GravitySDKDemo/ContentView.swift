@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var abButtonColor: Color?
     @State private var showReviewPromptTestConsole = false
     @State private var showAssistantDemo = false
+    @StateObject private var assistantEntry = AssistantEntrySession()
     @ObservedObject private var reviewPromptCoordinator = ReviewPromptCoordinator.shared
     
     var body: some View {
@@ -176,9 +177,10 @@ struct ContentView: View {
                     ReviewPromptTestConsoleView()
                 }
                 .navigationDestination(isPresented: $showAssistantDemo) {
-                    AssistantDemoView()
+                    AssistantDemoView(assistantEntry: assistantEntry)
                 }
         }
+        .task { assistantEntry.load() }
         .sheet(isPresented: Binding(
             get: { reviewPromptCoordinator.reviewFormSKU != nil },
             set: { isPresented in

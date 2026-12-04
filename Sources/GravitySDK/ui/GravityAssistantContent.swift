@@ -270,40 +270,42 @@ private struct AssistantWelcome: View {
             AssistantErrorRow(text: errorText, onRetry: onRetry, centered: true)
             Spacer()
         } else if let startScreen {
-            ScrollView {
-                VStack(spacing: 0) {
-                    WelcomeImage()
+            GeometryReader { geometry in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        WelcomeImage()
 
-                    if !startScreen.title.isEmpty {
-                        Text(startScreen.title)
-                            .font(.system(size: 22))
-                            .foregroundColor(titleColor)
-                            .multilineTextAlignment(.center)
+                        if !startScreen.title.isEmpty {
+                            Text(startScreen.title)
+                                .font(.system(size: 22))
+                                .foregroundColor(titleColor)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 24)
+                        }
+
+                        if !startScreen.subtitle.isEmpty {
+                            Text(startScreen.subtitle)
+                                .font(.system(size: 16))
+                                .foregroundColor(subtitleColor)
+                                .multilineTextAlignment(.center)
+                                .padding(.top, 8)
+                        }
+
+                        if !startScreen.suggests.isEmpty {
+                            AssistantSuggests(
+                                suggests: startScreen.suggests,
+                                source: .quickQuestion,
+                                origin: nil,
+                                centered: true,
+                                onSuggestTap: onSuggestTap,
+                                onSuggestShown: onSuggestShown
+                            )
                             .padding(.top, 24)
+                        }
                     }
-
-                    if !startScreen.subtitle.isEmpty {
-                        Text(startScreen.subtitle)
-                            .font(.system(size: 16))
-                            .foregroundColor(subtitleColor)
-                            .multilineTextAlignment(.center)
-                            .padding(.top, 8)
-                    }
-
-                    if !startScreen.suggests.isEmpty {
-                        AssistantSuggests(
-                            suggests: startScreen.suggests,
-                            source: .quickQuestion,
-                            origin: nil,
-                            centered: true,
-                            onSuggestTap: onSuggestTap,
-                            onSuggestShown: onSuggestShown
-                        )
-                        .padding(.top, 24)
-                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 24)
             }
         } else {
             Spacer()

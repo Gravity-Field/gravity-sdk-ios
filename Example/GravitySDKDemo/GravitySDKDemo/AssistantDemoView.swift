@@ -1,12 +1,8 @@
 import GravitySDK
 import SwiftUI
 
-private let logTag = "GravitySDK"
-
 private let snackbarBackground = Color(red: 0x99 / 255, green: 0xE2 / 255, blue: 0xB4 / 255)
 private let snackbarContentColor = Color(red: 0x05 / 255, green: 0x4F / 255, blue: 0x31 / 255)
-
-private let assistantEntrySelector = "assistant_sdk_entry"
 
 private let pageContext = PageContext(
     type: .homepage,
@@ -14,10 +10,11 @@ private let pageContext = PageContext(
     location: "homepage"
 )
 
-/// Demo screen that tracks its view, which prepares the assistant, and shows the entry button if it is enabled.
+/// Demo screen of a visit. The entry button comes from the home screen; opening this screen tracks the view.
 struct AssistantDemoView: View {
 
-    @State private var assistantEntryTitle: String?
+    @ObservedObject var assistantEntry: AssistantEntrySession
+
     @State private var snackbarMessage: String?
     @State private var snackbarDismiss: Task<Void, Never>?
 
@@ -25,12 +22,12 @@ struct AssistantDemoView: View {
         ZStack {
             Text("Ваш экран с ассистентом")
 
-            if let title = assistantEntryTitle {
+            if let entry = assistantEntry.entry, entry.enabled {
                 VStack {
                     Spacer()
                     HStack {
                         Spacer()
-                        AssistantEntryButton(title: title) {
+                        AssistantEntryButton(title: entry.title) {
                             GravitySDK.instance.openAssistant()
                         }
                     }
@@ -49,9 +46,8 @@ struct AssistantDemoView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle("Assistant demo")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .onAppear {
             GravitySDK.instance.trackView(pageContext: pageContext)
-            assistantEntryTitle = await loadAssistantEntry()
         }
         .onReceive(AssistantActionHandlerImpl.shared.messages) { message in
             snackbarDismiss?.cancel()
@@ -99,47 +95,4 @@ private struct AssistantSnackbar: View {
         .background(snackbarBackground)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
-}
-
-/// Loads the entry button campaign; returns the button title if the assistant is enabled, otherwise nil.
-@MainActor
-private func loadAssistantEntry() async -> String? {
-    let entryResponse = await GravitySDK.instance.getContentBySelector(
-        selector: assistantEntrySelector,
-        pageContext: pageContext
-    )
-
-    guard let entry = parseAssistantEntry(entryResponse), entry.enabled else {
-        print("\(logTag): Assistant entry is disabled")
-        return nil
-    }
-    return entry.title
-}
-
-private func parseAssistantEntry(_ response: ContentResponse?) -> AssistantEntry? {
-    guard let raw = response?.data
-        .first?
-        .payload
-        .first?
-        .contents
-        .first?
-        .custom?
-        .json,
-        let data = raw.data(using: .utf8)
-    else { return nil }
-
-    guard let json = try? JSONDecoder().decode(JSONValue.self, from: data) else {
-        print("\(logTag): Failed to parse assistant entry")
-        return nil
-    }
-
-    return AssistantEntry(
-        enabled: json["enabled"]?.boolValue ?? false,
-        title: json["title"]?.stringValue ?? ""
-    )
-}
-
-private struct AssistantEntry {
-    let enabled: Bool
-    let title: String
 }
