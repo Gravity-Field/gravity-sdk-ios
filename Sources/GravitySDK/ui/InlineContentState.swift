@@ -57,6 +57,7 @@ internal final class InlineContentState<Value>: ObservableObject {
     @Published private(set) var value: Value?
     @Published private(set) var isLoading = true
     @Published private(set) var height: CGFloat?
+    private(set) var pageContext: PageContext?
 
     private let sessions: SessionManager
     private var active: Load?
@@ -92,7 +93,7 @@ internal final class InlineContentState<Value>: ObservableObject {
 
     /// Returns true when the caller must retry its load for the current identity.
     @discardableResult
-    func complete(_ load: Load, value: Value?, height: CGFloat?) -> Bool {
+    func complete(_ load: Load, value: Value?, height: CGFloat?, pageContext: PageContext? = nil) -> Bool {
         guard active == load else { return false }
         active = nil
         let contextChanged = pendingContextChange
@@ -101,6 +102,7 @@ internal final class InlineContentState<Value>: ObservableObject {
             return isMounted
         }
         completed = true
+        self.pageContext = pageContext
         self.value = value
         self.height = height
         isLoading = false
@@ -112,6 +114,7 @@ internal final class InlineContentState<Value>: ObservableObject {
         pendingContextChange = false
         active = nil
         value = nil
+        pageContext = nil
         height = 0
         isLoading = false
     }

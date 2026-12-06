@@ -20,6 +20,12 @@ final class TemporarySDKFixture {
         let store = VisibleImpressionStore(fileURL: root.appendingPathComponent("queue.json"))
         let sdk = GravitySDK(apiKey: apiKey, section: section, gravityEventCallback: callback,
             productViewBuilder: nil, productFilter: nil, uiSettings: nil, visibleImpressionStore: store)
+        return initialize(sdk)
+    }
+
+    /// Custom UI harnesses share the same queue ownership and foreground scope.
+    @discardableResult
+    func initialize(_ sdk: GravitySDK) -> GravitySDK {
         sdk.offlineEventQueue = EventQueueRegistry.makeQueue(fileURL: root.appendingPathComponent("events.json"), apiKey: apiKey)
         if !forcesForeground {
             forcesForeground = true

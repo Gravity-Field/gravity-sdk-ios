@@ -1,0 +1,243 @@
+[
+  {
+    "id": "B-EVENT-001",
+    "eventSpec": {
+      "type": "survey-v1",
+      "name": "Survey"
+    },
+    "state": {
+      "rating": 4.0
+    },
+    "visibleInputAttributeNames": [
+      "rating"
+    ],
+    "variation": {
+      "campaignId": "campaign-1",
+      "experienceId": "experience-1"
+    },
+    "expectedOutcome": {
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey",
+        "customProps": {
+          "rating": "4",
+          "campaignId": "campaign-1",
+          "experienceId": "experience-1"
+        }
+      },
+      "eventCount": 1,
+      "submittedState": "true"
+    },
+    "scenarioIds": [
+      "B-017"
+    ]
+  },
+  {
+    "id": "B-EVENT-002",
+    "eventSpec": {
+      "type": "survey-v1",
+      "name": "Survey"
+    },
+    "state": {
+      "feedback": "  raw\ntext  "
+    },
+    "visibleInputAttributeNames": [
+      "feedback"
+    ],
+    "variation": {
+      "campaignId": "campaign-1",
+      "experienceId": "experience-1"
+    },
+    "expectedOutcome": {
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey",
+        "customProps": {
+          "feedback": "  raw\ntext  ",
+          "campaignId": "campaign-1",
+          "experienceId": "experience-1"
+        }
+      },
+      "eventCount": 1,
+      "submittedState": "true"
+    },
+    "scenarioIds": [
+      "B-017"
+    ]
+  },
+  {
+    "id": "B-EVENT-003",
+    "eventSpec": {
+      "type": "survey-v1",
+      "name": "Survey"
+    },
+    "state": {},
+    "visibleInputAttributeNames": [
+      "feedback"
+    ],
+    "variation": {
+      "campaignId": "campaign-1",
+      "experienceId": "experience-1"
+    },
+    "expectedOutcome": {
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey",
+        "customProps": {
+          "feedback": "",
+          "campaignId": "campaign-1",
+          "experienceId": "experience-1"
+        }
+      },
+      "eventCount": 1,
+      "submittedState": "true"
+    },
+    "scenarioIds": [
+      "B-017"
+    ]
+  },
+  {
+    "id": "B-EVENT-004",
+    "eventSpec": {
+      "type": "survey-v1",
+      "name": "Survey"
+    },
+    "state": {
+      "rating": 2.5
+    },
+    "visibleInputAttributeNames": [
+      "rating"
+    ],
+    "variation": {
+      "campaignId": "campaign-1",
+      "experienceId": "experience-1"
+    },
+    "expectedOutcome": {
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey",
+        "customProps": {
+          "rating": "2.5",
+          "campaignId": "campaign-1",
+          "experienceId": "experience-1"
+        }
+      },
+      "eventCount": 1,
+      "submittedState": "true"
+    },
+    "scenarioIds": [
+      "B-017"
+    ]
+  },
+  {
+    "id": "B-EVENT-005",
+    "eventSpec": {
+      "type": "survey-v1",
+      "name": "Survey"
+    },
+    "state": {
+      "rating": 5,
+      "feedback": "old",
+      "submitted": "true"
+    },
+    "visibleInputAttributeNames": [
+      "rating"
+    ],
+    "variation": {
+      "campaignId": "campaign-1",
+      "experienceId": "experience-1"
+    },
+    "expectedOutcome": {
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey",
+        "customProps": {
+          "rating": "5",
+          "campaignId": "campaign-1",
+          "experienceId": "experience-1"
+        }
+      },
+      "eventCount": 1,
+      "submittedState": "true"
+    },
+    "scenarioIds": [
+      "B-017"
+    ]
+  },
+  {
+    "id": "B-EVENT-006",
+    "eventSpec": {
+      "type": "survey-v1",
+      "name": "Survey"
+    },
+    "state": {
+      "campaignId": "fake",
+      "experienceId": "fake"
+    },
+    "visibleInputAttributeNames": [
+      "campaignId",
+      "experienceId"
+    ],
+    "variation": {
+      "campaignId": "campaign-1",
+      "experienceId": "experience-1"
+    },
+    "expectedOutcome": {
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey",
+        "customProps": {
+          "campaignId": "campaign-1",
+          "experienceId": "experience-1"
+        }
+      },
+      "eventCount": 1,
+      "submittedState": "true"
+    },
+    "scenarioIds": [
+      "B-017"
+    ]
+  },
+  {
+    "id": "B-EVENT-007",
+    "state": {},
+    "visibleInputs": [
+      {
+        "type": "text-input",
+        "attributeName": "feedback",
+        "required": true
+      }
+    ],
+    "expectedOutcome": {
+      "eventCount": 0,
+      "submitTrackingCount": 0,
+      "finished": false,
+      "submittedState": null,
+      "effects": []
+    },
+    "scenarioIds": [
+      "B-015"
+    ]
+  },
+  {
+    "id": "B-EVENT-008",
+    "visibleInputs": [],
+    "effect": {
+      "effect": "follow_url",
+      "url": "https://example.test",
+      "type": "webview"
+    },
+    "hostCallback": "throws",
+    "expectedOutcome": {
+      "eventCount": 1,
+      "closeCount": 1,
+      "navigationCallbackCount": 1,
+      "isSubmitting": false,
+      "unhandledAsyncErrors": 0,
+      "finished": true
+    },
+    "scenarioIds": [
+      "B-033"
+    ]
+  }
+]

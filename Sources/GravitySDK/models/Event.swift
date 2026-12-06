@@ -12,6 +12,7 @@ public enum Action: Decodable, Equatable {
     case requestPush
     case requestTracking
     case openStep
+    case submitForm
     case unknown(String)
     
     public init(from decoder: Decoder) throws {
@@ -30,6 +31,7 @@ public enum Action: Decodable, Equatable {
         case "request_push": self = .requestPush
         case "request_tracking": self = .requestTracking
         case "open_step": self = .openStep
+        case "submit_form": self = .submitForm
         default: self = .unknown(rawValue)
         }
     }

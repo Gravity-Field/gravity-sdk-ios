@@ -113,9 +113,10 @@ internal class ContentEventService {
     func sendContentClosed(
         _ content: CampaignContent,
         _ campaign: Campaign,
-        callbackTrackingEvent: Bool = true
+        callbackTrackingEvent: Bool = true,
+        releaseGate: Bool = true
     ) {
-        GravitySDK.instance.presentationGate.closed(contentId: content.contentId)
+        if releaseGate { GravitySDK.instance.presentationGate.closed(contentId: content.contentId) }
         if callbackTrackingEvent {
             GravitySDK.instance.callbackTrackingEvent(
                 ContentCloseEvent(content: content, campaign: campaign)

@@ -6,13 +6,34 @@ struct GravityElements: View {
     let campaign: Campaign
     let onClickCallback: (OnClickModel) -> Void
     var item: Item? = nil
+    @Environment(\.gravityFormOpening) private var opening
 
     var body: some View {
-        let elements = content.variables?.elements ?? []
-        
-        return ForEach(elements.indices, id: \.self) { index in
+        Group {
+            if let opening {
+                ObserveForm(session: opening.session) {
+                    render(content.variables?.elements ?? [], state: opening.session.state, canSubmit: opening.session.canSubmit(content.variables?.elements ?? []))
+                        .animation(.easeInOut(duration: 0.25), value: opening.session.state)
+                }
+            } else {
+                render(content.variables?.elements ?? [], state: nil, canSubmit: false)
+            }
+        }
+        .onAppear {
+            if opening == nil && (content.variables?.elements ?? []).contains(where: { $0.formInput != nil || $0.onClick?.action == .submitForm }) {
+                GravityLogger.i(prefix: "Form", "Form controls require modal, bottom-sheet or full-screen delivery")
+            }
+        }
+    }
+    private func render(_ elements: [Element], state: [String: JSONValue]?, canSubmit: Bool) -> some View {
+        ForEach(elements.indices, id: \.self) { index in
             let element = elements[index]
-
+            elementBody(element, visible: state, canSubmit: canSubmit)
+        }
+    }
+    @ViewBuilder private func elementBody(_ element: Element, visible state: [String: JSONValue]?, canSubmit: Bool) -> some View {
+        if state.map({ element.visibleWhen?.evaluate($0) ?? true }) ?? true {
+            Group {
             switch element.type {
             case .image:
                 GravityImage(element: element, onClickCallback: onClickCallback, item: item)
@@ -24,7 +45,8 @@ struct GravityElements: View {
                 GravityButton(
                     element: element,
                     onClickCallback: onClickCallback,
-                    item: item
+                    item: item,
+                    enabled: element.onClick?.action != .submitForm || canSubmit
                 )
             case .spacer:
                 Spacer()
@@ -62,9 +84,20 @@ struct GravityElements: View {
                 } else {
                     EmptyView()
                 }
+            case .textInput:
+                if let opening, let input = element.formInput {
+                    GravityFormTextInput(element: element, input: input, session: opening.session)
+                }
+            case .optionSelect:
+                if let opening, let input = element.formInput {
+                    GravityFormRating(element: element, input: input, session: opening.session, submit: onClickCallback)
+                }
             case .unknown:
                 EmptyView()
             }
+            }
+            .transition(element.type == .button ? .identity : .opacity.combined(with: .move(edge: .top)))
+            .transaction { if element.type == .button { $0.animation = nil } }
         }
     }
 }
@@ -87,7 +120,8 @@ struct GravityElementsInCard: View {
                 GravityButton(
                     element: element,
                     onClickCallback: onClickCallback,
-                    item: item
+                    item: item,
+                    enabled: element.onClick?.action != .submitForm
                 )
             case .webview:
                 GravityWebview(element: element)

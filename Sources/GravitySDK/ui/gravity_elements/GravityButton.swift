@@ -81,6 +81,7 @@ struct GravityButton: View {
             )
         )
         .disabled(!isEnabled)
+        .accessibilityIdentifier(element.onClick?.action == .submitForm ? "gravity.form.submit" : "gravity.button")
         .applyIf(style?.margin != nil) {
             $0.padding(
                 .init(

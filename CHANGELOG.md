@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added in-app forms with text inputs, option selectors, conditional visibility, validation and queued submission events.
+- Added support for form steps, close, URL and deeplink effects with keyboard-aware layouts.
+- Added public enum cases `Action.submitForm`, `ElementType.textInput` and `ElementType.optionSelect`; exhaustive switches in host apps must handle these cases.
+
 ## 1.4.0
 
 - Added an offline event queue: events that could not be sent are stored and delivered once the connection is restored.

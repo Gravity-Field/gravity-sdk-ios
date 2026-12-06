@@ -6,6 +6,9 @@ internal final class ModalImpressionSession {
     private var appeared = false
     private var fired = false
     private var protected = false
+    private var transferCount = 0
+    func beginTransfer() { lock.lock(); transferCount += 1; lock.unlock() }
+    func endTransfer() { lock.lock(); transferCount = max(0, transferCount - 1); lock.unlock() }
     // True means accepted by the SDK outbox; its staged protection survives UI disposal.
     private let confirm: () -> Bool
     private let release: () -> Void
@@ -39,7 +42,7 @@ internal final class ModalImpressionSession {
     func disappeared() {
         lock.lock(); defer { lock.unlock() }
         appeared = false
-        if !protected { release() }
+        if !protected && transferCount == 0 { release() }
     }
 
     private func fireIfNeeded() {

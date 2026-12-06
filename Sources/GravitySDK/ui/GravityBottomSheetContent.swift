@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct GravityBottomSheetContent: View {
+    var formOpening: FormOpening? = nil
     let content: CampaignContent
     let campaign: Campaign
     let impressionSession: ModalImpressionSession
@@ -76,8 +77,11 @@ struct GravityBottomSheetContent: View {
 
     var body: some View {
         GeometryReader { geometry in
-            sheet(maximumContentHeight: geometry.size.height,
-                  bottomInset: geometry.safeAreaInsets.bottom)
+            let bottom = formOpening?.session.hasFormElements == true
+                ? (formOpening?.controller?.view.window?.safeAreaInsets.bottom ?? geometry.safeAreaInsets.bottom)
+                : geometry.safeAreaInsets.bottom
+            sheet(maximumContentHeight: max(0, geometry.size.height - (formOpening?.session.hasFormElements == true ? bottom : 0)),
+                  bottomInset: bottom)
         }
     }
 
@@ -91,7 +95,8 @@ struct GravityBottomSheetContent: View {
                     impressionSession.explicitClose()
                 },
                 onDismiss: onDismiss,
-                containerHeight: maximumContentHeight + bottomInset
+                containerHeight: maximumContentHeight + bottomInset,
+                animateEntrance: formOpening?.transitionCover == nil
             ) {
                 ModalContentVisibilityTracker(session: impressionSession) {
                     VStack(spacing: 0) {
@@ -124,6 +129,7 @@ struct GravityBottomSheetContent: View {
                                 .background(GravityScrollConfiguration(isEnabled: contentOverflows))
                                 .gravityScrollContent()
                             }
+                            .accessibilityIdentifier("gravity.form.scroll")
                             .gravityScrollBehavior(isEnabled: contentOverflows)
                             .frame(height: min(contentHeight, maximumContentHeight))
 
@@ -150,12 +156,14 @@ struct GravityBottomSheetContent: View {
                 onBindClose {
                     showSheet = false
                 }
+                formOpening?.appeared = true
                 if !hasSentImpression {
                     hasSentImpression = true
                     ContentEventService.instance.sendContentImpression(content, campaign)
                 }
                 showSheet = true
             }
+        .environment(\.gravityFormOpening, formOpening)
     }
 
 }
@@ -169,6 +177,7 @@ struct CustomSheet<Content: View>: View {
     let onWillDismiss: () -> Void
     let onDismiss: () -> Void
     let containerHeight: CGFloat
+    var animateEntrance: Bool = true
     var allowsDrag: Bool = true
     @ViewBuilder let content: () -> Content
 
@@ -228,9 +237,10 @@ struct CustomSheet<Content: View>: View {
 
     private func openSheet() {
         isVisible = true
-        slideOffset = screenHeight
-        dimOpacity = 0
+        slideOffset = animateEntrance ? screenHeight : 0
+        dimOpacity = animateEntrance ? 0 : 0.3
         dragOffset = 0
+        guard animateEntrance else { return }
 
         let start = Date().addingTimeInterval(imagePrerollDelay)
         revealWindow = GravityImageRevealWindow(

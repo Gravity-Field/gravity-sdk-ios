@@ -110,6 +110,7 @@ private struct InlineListViewItem: Identifiable {
     let id = UUID()
     let campaign: Campaign
     let content: CampaignContent
+    let pageContext: PageContext
 }
 
 private struct GravityInlineListContentView: View {
@@ -186,7 +187,7 @@ private struct GravityInlineListContentView: View {
                 for campaign in result.data {
                     guard let payload = campaign.payload.first,
                           let content = payload.contents.firstByStepNullsFirst() else { continue }
-                    contentItems.append(InlineListViewItem(campaign: campaign, content: content))
+                    contentItems.append(InlineListViewItem(campaign: campaign, content: content, pageContext: pageContext))
                 }
                 let maxHeight = contentItems.compactMap {
                     $0.content.variables?.frameUI?.container.style?.size?.height
@@ -248,7 +249,8 @@ private struct GravityInlineListItemView: View {
                             onClickModel: onClickModel,
                             content: content,
                             campaign: campaign,
-                            viewController: viewController
+                            viewController: viewController,
+                            pageContext: item.pageContext
                         )
                     }
                 )

@@ -790,7 +790,7 @@ internal class GravityRepository {
 /// Decodes a /choose answer into the model and the raw JSON of the same bytes.
 func parseContentResponse(_ data: Data) throws -> GravityDataResponse<ContentResponse> {
     do {
-        let decoder = JSONDecoder()
+        let decoder = try FormDecoding.decoder(for: data)
         return GravityDataResponse(
             data: try decoder.decode(ContentResponse.self, from: data),
             json: try decoder.decode(JSONValue.self, from: data)

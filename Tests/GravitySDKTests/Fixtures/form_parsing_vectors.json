@@ -1,0 +1,679 @@
+[
+  {
+    "id": "B-PARSE-001",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey"
+      },
+      "default": {
+        "do": [
+          {
+            "effect": "close"
+          }
+        ]
+      }
+    },
+    "expectedOutcome": {
+      "action": "submit_form",
+      "routes": [],
+      "closeOnClick": true
+    },
+    "scenarioIds": [
+      "B-001"
+    ]
+  },
+  {
+    "id": "B-PARSE-002",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {},
+      "default": {
+        "do": [
+          {
+            "effect": "close"
+          }
+        ]
+      }
+    },
+    "expectedOutcome": {
+      "action": "unknown",
+      "closeOnClick": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-002"
+    ]
+  },
+  {
+    "id": "B-PARSE-003",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey"
+      },
+      "default": {
+        "do": []
+      }
+    },
+    "expectedOutcome": {
+      "action": "unknown",
+      "closeOnClick": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-002"
+    ]
+  },
+  {
+    "id": "B-PARSE-004",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey"
+      },
+      "default": {
+        "do": [
+          {
+            "effect": "close"
+          }
+        ]
+      },
+      "routes": null
+    },
+    "expectedOutcome": {
+      "action": "unknown",
+      "closeOnClick": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-002"
+    ]
+  },
+  {
+    "id": "B-PARSE-005",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey"
+      },
+      "default": {
+        "do": [
+          {
+            "effect": "open_step",
+            "step": 2
+          },
+          {
+            "effect": "close"
+          }
+        ]
+      }
+    },
+    "expectedOutcome": {
+      "action": "unknown",
+      "closeOnClick": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-002"
+    ]
+  },
+  {
+    "id": "B-PARSE-006",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey"
+      },
+      "default": {
+        "do": [
+          {
+            "effect": "follow_url"
+          }
+        ]
+      }
+    },
+    "expectedOutcome": {
+      "action": "unknown",
+      "closeOnClick": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-002"
+    ]
+  },
+  {
+    "id": "B-PARSE-007",
+    "kind": "onClick",
+    "input": {
+      "action": "submit_form",
+      "event": {
+        "type": "survey-v1",
+        "name": "Survey"
+      },
+      "default": {
+        "do": [
+          {
+            "effect": "open_step",
+            "step": 1.5
+          }
+        ]
+      }
+    },
+    "expectedOutcome": {
+      "action": "unknown",
+      "closeOnClick": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-002"
+    ]
+  },
+  {
+    "id": "B-PARSE-008",
+    "kind": "element",
+    "input": {
+      "type": "option-select",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": 1
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ]
+    },
+    "expectedOutcome": {
+      "type": "option-select",
+      "required": false
+    },
+    "scenarioIds": [
+      "B-004"
+    ]
+  },
+  {
+    "id": "B-PARSE-009",
+    "kind": "element",
+    "input": {
+      "type": "option-select",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": "1"
+        },
+        {
+          "value": "2"
+        },
+        {
+          "value": "3"
+        },
+        {
+          "value": "4"
+        },
+        {
+          "value": "5"
+        }
+      ]
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-010",
+    "kind": "element",
+    "input": {
+      "type": "option-select",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": 1
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ],
+      "selectMode": "multi"
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-011",
+    "kind": "element",
+    "input": {
+      "type": "option-select",
+      "attributeName": "rating",
+      "displayFormat": "chips",
+      "options": [
+        {
+          "value": 1
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ]
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-012",
+    "kind": "element",
+    "input": {
+      "type": "option-select",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": 1
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ],
+      "required": null
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-013",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "feedback",
+      "minLength": 0,
+      "maxLength": 10
+    },
+    "expectedOutcome": {
+      "type": "text-input",
+      "minLength": null,
+      "maxLength": 10
+    },
+    "scenarioIds": [
+      "B-005"
+    ]
+  },
+  {
+    "id": "B-PARSE-014",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "feedback",
+      "minLength": -1
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-015",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "feedback",
+      "maxLength": 0
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-016",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "feedback",
+      "minLength": 5,
+      "maxLength": 4
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-017",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "feedback",
+      "placeholder": null
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-018",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "feedback",
+      "visibleWhen": {
+        "all": []
+      }
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-PARSE-019",
+    "kind": "element",
+    "input": {
+      "type": "text-input",
+      "attributeName": "submitted"
+    },
+    "expectedOutcome": {
+      "type": "unknown",
+      "renders": false,
+      "throws": false
+    },
+    "scenarioIds": [
+      "B-032"
+    ]
+  },
+  {
+    "id": "B-PARSE-020",
+    "kind": "element",
+    "input": {
+      "type": "option-select",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": 1,
+          "onClick": {
+            "action": "follow_url",
+            "url": "https://example.test"
+          }
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ]
+    },
+    "expectedOutcome": {
+      "type": "option-select",
+      "optionsOnClick": [
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    "scenarioIds": [
+      "B-006"
+    ]
+  },
+  {
+    "id": "B-ALIAS-optionSelect",
+    "input": {
+      "type": "optionSelect",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": 1
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ]
+    },
+    "kind": "element",
+    "expectedOutcome": {
+      "type": "option-select",
+      "accepted": true
+    },
+    "referenceDefect": "Frozen Flutter only accepts kebab-case; uniform aliases required by E.",
+    "scenarioIds": [
+      "B-004"
+    ]
+  },
+  {
+    "id": "B-ALIAS-option_select",
+    "input": {
+      "type": "option_select",
+      "attributeName": "rating",
+      "displayFormat": "rating",
+      "options": [
+        {
+          "value": 1
+        },
+        {
+          "value": 2
+        },
+        {
+          "value": 3
+        },
+        {
+          "value": 4
+        },
+        {
+          "value": 5
+        }
+      ]
+    },
+    "kind": "element",
+    "expectedOutcome": {
+      "type": "option-select",
+      "accepted": true
+    },
+    "referenceDefect": "Frozen Flutter only accepts kebab-case; uniform aliases required by E.",
+    "scenarioIds": [
+      "B-004"
+    ]
+  },
+  {
+    "id": "B-ALIAS-textInput",
+    "input": {
+      "type": "textInput",
+      "attributeName": "feedback"
+    },
+    "kind": "element",
+    "expectedOutcome": {
+      "type": "text-input",
+      "accepted": true
+    },
+    "referenceDefect": "Frozen Flutter only accepts kebab-case; uniform aliases required by E.",
+    "scenarioIds": [
+      "B-005"
+    ]
+  },
+  {
+    "id": "B-ALIAS-text_input",
+    "input": {
+      "type": "text_input",
+      "attributeName": "feedback"
+    },
+    "kind": "element",
+    "expectedOutcome": {
+      "type": "text-input",
+      "accepted": true
+    },
+    "referenceDefect": "Frozen Flutter only accepts kebab-case; uniform aliases required by E.",
+    "scenarioIds": [
+      "B-005"
+    ]
+  },
+  {
+    "id": "B-PARSE-025",
+    "scenarioIds": [
+      "B-004"
+    ],
+    "input": {
+      "rawJson": "{\"type\":\"option-select\",\"attributeName\":\"rating\",\"displayFormat\":\"rating\",\"options\":[{\"value\":1.0},{\"value\":2},{\"value\":3},{\"value\":4},{\"value\":5}]}"
+    },
+    "expectedOutcome": {
+      "demoted": true,
+      "type": "unknown",
+      "style": null
+    },
+    "kind": "element"
+  },
+  {
+    "id": "B-PARSE-026",
+    "scenarioIds": [
+      "B-005"
+    ],
+    "input": {
+      "rawJson": "{\"type\":\"text-input\",\"attributeName\":\"text\",\"maxLength\":10.0}"
+    },
+    "expectedOutcome": {
+      "demoted": true,
+      "type": "unknown",
+      "style": null
+    },
+    "kind": "element"
+  },
+  {
+    "id": "B-PARSE-027",
+    "scenarioIds": [
+      "B-005"
+    ],
+    "input": {
+      "rawJson": "{\"type\":\"text-input\",\"attributeName\":\"text\",\"minLength\":2.0}"
+    },
+    "expectedOutcome": {
+      "demoted": true,
+      "type": "unknown",
+      "style": null
+    },
+    "kind": "element"
+  },
+  {
+    "id": "B-PARSE-028",
+    "scenarioIds": [
+      "B-003"
+    ],
+    "input": {
+      "rawJson": "{\"action\":\"submit_form\",\"event\":{\"type\":\"survey\",\"name\":\"Survey\"},\"default\":{\"do\":[{\"effect\":\"open_step\",\"step\":2.0}]}}"
+    },
+    "expectedOutcome": {
+      "demoted": true,
+      "action": "unknown",
+      "closeOnClick": false
+    },
+    "kind": "onClick"
+  }
+]

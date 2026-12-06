@@ -83,7 +83,8 @@ public struct GravityInlineSwiftUIView: View {
                                     onClickModel: onClickModel,
                                     content: content,
                                     campaign: campaign,
-                                    viewController: viewController
+                                    viewController: viewController,
+                                    pageContext: contentState.pageContext
                                 )
                             }
                         )
@@ -163,15 +164,16 @@ public struct GravityInlineSwiftUIView: View {
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
         let rules = pageContextHolder.latestRules ?? self.rules
+        let loadPageContext = pageContextHolder.latest ?? pageContext
         Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: pageContextHolder.latest ?? pageContext, rules: rules)
+                selector: selector, pageContext: loadPageContext, rules: rules)
             await MainActor.run {
                 let campaign = result?.data.first
                 let content = campaign?.payload.first?.contents.firstByStep()
                 let backendHeight = content?.variables?.frameUI?.container.style?.size?.height
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
-                if contentState.complete(load, value: campaign, height: height) {
+                if contentState.complete(load, value: campaign, height: height, pageContext: loadPageContext) {
                     loadContent()
                 }
             }
