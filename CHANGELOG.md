@@ -4,6 +4,9 @@
 
 - Compatible pending content requests are combined into one /choose request and deduplicated; each caller still gets its own result.
 - Content requests already sent keep their user and session across a repeated initialize or identity change.
+- Added in-app forms with text inputs, option selectors, conditional visibility, validation and queued submission events.
+- Added support for form steps, close, URL and deeplink effects with keyboard-aware layouts.
+- Added public enum cases `Action.submitForm`, `ElementType.textInput` and `ElementType.optionSelect`; exhaustive switches in host apps must handle these cases.
 
 ## 1.4.0
 

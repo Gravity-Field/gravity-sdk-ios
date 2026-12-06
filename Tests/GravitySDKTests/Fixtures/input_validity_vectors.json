@@ -1,0 +1,211 @@
+[
+  {
+    "id": "B-VALID-001",
+    "input": {
+      "type": "text-input",
+      "required": true
+    },
+    "value": null,
+    "expectedOutcome": {
+      "valid": false
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-002",
+    "input": {
+      "type": "text-input",
+      "required": true
+    },
+    "value": " \t ",
+    "expectedOutcome": {
+      "valid": false
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-003",
+    "input": {
+      "type": "text-input",
+      "required": true
+    },
+    "value": 0,
+    "expectedOutcome": {
+      "valid": true
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-004",
+    "input": {
+      "type": "text-input",
+      "required": false
+    },
+    "value": null,
+    "expectedOutcome": {
+      "valid": true
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-005",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 3
+    },
+    "value": null,
+    "expectedOutcome": {
+      "valid": false
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-006",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 3
+    },
+    "value": " ab ",
+    "expectedOutcome": {
+      "valid": false
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-007",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 3
+    },
+    "value": " abc ",
+    "expectedOutcome": {
+      "valid": true
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-008",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 2
+    },
+    "value": "👨‍👩‍👧‍👦a",
+    "expectedOutcome": {
+      "valid": true
+    },
+    "scenarioIds": [
+      "B-013"
+    ],
+    "platformRequirements": {
+      "androidMinApiForExactGraphemes": 28
+    }
+  },
+  {
+    "id": "B-VALID-009",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 2
+    },
+    "value": "👨‍👩‍👧‍👦",
+    "expectedOutcome": {
+      "valid": false
+    },
+    "scenarioIds": [
+      "B-013"
+    ],
+    "platformRequirements": {
+      "androidMinApiForExactGraphemes": 28
+    }
+  },
+  {
+    "id": "B-VALID-010",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 3
+    },
+    "value": 4,
+    "expectedOutcome": {
+      "valid": true
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-011",
+    "input": {
+      "type": "text-input",
+      "required": false,
+      "minLength": 1
+    },
+    "value": "é",
+    "expectedOutcome": {
+      "valid": true
+    },
+    "scenarioIds": [
+      "B-013"
+    ]
+  },
+  {
+    "id": "B-VALID-012",
+    "scenarioIds": [
+      "B-013"
+    ],
+    "input": {
+      "type": "text-input",
+      "required": true
+    },
+    "value": " ",
+    "expectedOutcome": {
+      "valid": false
+    }
+  },
+  {
+    "id": "B-VALID-013",
+    "scenarioIds": [
+      "B-013"
+    ],
+    "input": {
+      "type": "text-input",
+      "required": true
+    },
+    "value": "﻿",
+    "expectedOutcome": {
+      "valid": false
+    }
+  },
+  {
+    "id": "B-VALID-014",
+    "scenarioIds": [
+      "B-013"
+    ],
+    "input": {
+      "type": "text-input",
+      "required": true
+    },
+    "value": "",
+    "expectedOutcome": {
+      "valid": false
+    }
+  }
+]

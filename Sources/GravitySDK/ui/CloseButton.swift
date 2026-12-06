@@ -22,6 +22,8 @@ struct CloseButton: View {
             closeButtonContent
         }
         .buttonStyle(CloseButtonPressStyle())
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("gravity.close")
         .applyIf(style.positioned != nil) {
             $0.applyPositioned(style.positioned!)
         }

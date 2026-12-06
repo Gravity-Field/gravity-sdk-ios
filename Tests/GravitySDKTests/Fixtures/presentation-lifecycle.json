@@ -1,0 +1,1988 @@
+{
+  "schemaVersion": 1,
+  "feature": "presentationLifecycle",
+  "clock": "virtual milliseconds; events in listed order; frame means explicitly drive one rendered frame",
+  "vectors": [
+    {
+      "id": "LIFE-001",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "form_open",
+        "actions": [
+          "setUser",
+          "attempt_submit",
+          "late_step_result"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "newFormEvents": 0,
+        "submitUrls": 0,
+        "closeUrls": 0,
+        "closeCallbacks": 0,
+        "reservationReleased": true,
+        "oldQueuedOwnerPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-002",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "step_preparation_pending",
+        "actions": [
+          "setUser",
+          "attempt_submit",
+          "late_step_result"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "newFormEvents": 0,
+        "submitUrls": 0,
+        "closeUrls": 0,
+        "closeCallbacks": 0,
+        "reservationReleased": true,
+        "oldQueuedOwnerPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-003",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "form_open",
+        "actions": [
+          "resetUser",
+          "attempt_submit",
+          "late_step_result"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "newFormEvents": 0,
+        "submitUrls": 0,
+        "closeUrls": 0,
+        "closeCallbacks": 0,
+        "reservationReleased": true,
+        "oldQueuedOwnerPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-004",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "step_preparation_pending",
+        "actions": [
+          "resetUser",
+          "attempt_submit",
+          "late_step_result"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "newFormEvents": 0,
+        "submitUrls": 0,
+        "closeUrls": 0,
+        "closeCallbacks": 0,
+        "reservationReleased": true,
+        "oldQueuedOwnerPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-005",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "form_open",
+        "actions": [
+          "restoreUserId",
+          "attempt_submit",
+          "late_step_result"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "newFormEvents": 0,
+        "submitUrls": 0,
+        "closeUrls": 0,
+        "closeCallbacks": 0,
+        "reservationReleased": true,
+        "oldQueuedOwnerPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-006",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "step_preparation_pending",
+        "actions": [
+          "restoreUserId",
+          "attempt_submit",
+          "late_step_result"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "newFormEvents": 0,
+        "submitUrls": 0,
+        "closeUrls": 0,
+        "closeCallbacks": 0,
+        "reservationReleased": true,
+        "oldQueuedOwnerPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-007",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "state": "form_open",
+        "actions": [
+          "set_same_user_session",
+          "submit"
+        ],
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "formRemainsValid": true,
+        "formEvents": 1
+      }
+    },
+    {
+      "id": "LIFE-008",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "missing_target",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "newPresentations": 0,
+        "sourceCloseCallbacks": 0,
+        "transitionTokens": 0,
+        "isSubmitting": false
+      }
+    },
+    {
+      "id": "LIFE-009",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "null_step",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "newPresentations": 0,
+        "sourceCloseCallbacks": 0,
+        "transitionTokens": 0,
+        "isSubmitting": false
+      }
+    },
+    {
+      "id": "LIFE-010",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "tooltip_target",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "newPresentations": 0,
+        "sourceCloseCallbacks": 0,
+        "transitionTokens": 0,
+        "isSubmitting": false
+      }
+    },
+    {
+      "id": "LIFE-011",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "success",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true,
+        "presentationLockedAt": "click",
+        "actions": [
+          "lock",
+          "start_form_step",
+          "complete_preparation"
+        ]
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": true,
+        "sourceCloseCallbacks": 0,
+        "sameLogicalOpening": true,
+        "transitionTokens": 0,
+        "isSubmitting": false,
+        "atomicUiTurn": true,
+        "lockIgnoredForFormEffect": true
+      }
+    },
+    {
+      "id": "LIFE-012",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "success",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true,
+        "presentationLockedAt": "during_preparation",
+        "actions": [
+          "start_form_step",
+          "lock",
+          "complete_preparation"
+        ]
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": true,
+        "sourceCloseCallbacks": 0,
+        "sameLogicalOpening": true,
+        "transitionTokens": 0,
+        "isSubmitting": false,
+        "atomicUiTurn": true,
+        "lockIgnoredForFormEffect": true
+      }
+    },
+    {
+      "id": "LIFE-013",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "prepare_null",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "newPresentations": 0,
+        "sourceCloseCallbacks": 0,
+        "transitionTokens": 0,
+        "isSubmitting": false
+      }
+    },
+    {
+      "id": "LIFE-014",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "prepare_error",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "newPresentations": 0,
+        "sourceCloseCallbacks": 0,
+        "transitionTokens": 0,
+        "isSubmitting": false
+      }
+    },
+    {
+      "id": "LIFE-015",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "prepare_timeout",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "newPresentations": 0,
+        "sourceCloseCallbacks": 0,
+        "transitionTokens": 0,
+        "isSubmitting": false
+      }
+    },
+    {
+      "id": "LIFE-016",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": true,
+        "stepOutcome": "success",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": true,
+        "sourceCloseCallbacks": 0,
+        "sameLogicalOpening": true,
+        "transitionTokens": 0,
+        "isSubmitting": false,
+        "atomicUiTurn": true
+      }
+    },
+    {
+      "id": "LIFE-017",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "closeOnClick": false,
+        "stepOutcome": "success",
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": true,
+        "sourceCloseCallbacks": 0,
+        "sameLogicalOpening": true,
+        "transitionTokens": 0,
+        "isSubmitting": false,
+        "atomicUiTurn": true
+      }
+    },
+    {
+      "id": "LIFE-018",
+      "scenarioIds": [
+        "B-022",
+        "D-017"
+      ],
+      "input": {
+        "source": "form",
+        "actions": [
+          "start_step_prepare",
+          "dismissInApp",
+          "complete_step_prepare"
+        ],
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "sourceCloseCallbacks": 1,
+        "destinationShown": false,
+        "lateResultIgnored": true
+      }
+    },
+    {
+      "id": "LIFE-052",
+      "scenarioIds": [
+        "B-016",
+        "D-017"
+      ],
+      "input": {
+        "actions": [
+          "submit_open_step",
+          "repeat_submit_while_preparing",
+          "edit_while_preparing",
+          "complete_preparation"
+        ],
+        "trigger": "submit_form_effect",
+        "hasFormElements": true
+      },
+      "expectedOutcome": {
+        "formEvents": 1,
+        "submitUrls": 1,
+        "editApplied": false,
+        "isSubmittingDuringWait": true,
+        "isSubmittingAfterOutcome": false
+      }
+    },
+    {
+      "id": "LIFE-053",
+      "scenarioIds": [
+        "B-035"
+      ],
+      "input": {
+        "host": "in_app",
+        "deliveryMethods": [
+          "modal",
+          "bottom_sheet",
+          "full_screen"
+        ],
+        "actions": [
+          "type_text",
+          "rotate"
+        ]
+      },
+      "expectedOutcome": {
+        "formEvents": 0,
+        "closeCallbacks": 0,
+        "closeUrlsAttempts": 0,
+        "automaticallyRepresented": false,
+        "sourceOpen": true,
+        "inputPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-054",
+      "scenarioIds": [
+        "B-035"
+      ],
+      "input": {
+        "actions": [
+          "type_text",
+          "rotate_without_recreation",
+          "background",
+          "resume"
+        ]
+      },
+      "expectedOutcome": {
+        "textPreserved": true,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-055",
+      "scenarioIds": [
+        "C-029"
+      ],
+      "input": {
+        "actions": [
+          "attach_tooltip",
+          "background_at_100ms",
+          "deadline_at_200ms",
+          "resume_at_500ms"
+        ],
+        "autoDismissMillis": 200
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "timerRestarted": false
+      }
+    },
+    {
+      "id": "LIFE-056",
+      "scenarioIds": [
+        "C-029",
+        "C-020"
+      ],
+      "input": {
+        "actions": [
+          "attach_tooltip",
+          "recreate_host",
+          "new_anchor_ready"
+        ],
+        "wrimpDeliveryPending": true
+      },
+      "expectedOutcome": {
+        "oldCloseCallbacks": 1,
+        "newChooseCalls": 1,
+        "newTooltipShown": false
+      }
+    },
+    {
+      "id": "LIFE-057",
+      "scenarioIds": [
+        "C-008",
+        "C-019",
+        "C-020"
+      ],
+      "input": {
+        "payloadContentIds": [
+          "root",
+          "step2"
+        ],
+        "rootValid": true,
+        "anchorPipelineOutcome": "missing_anchor"
+      },
+      "expectedOutcome": {
+        "loadedContentIds": [],
+        "preparationCalls": 0,
+        "impressions": 0,
+        "measurementAttempts": 0,
+        "tooltipAttached": false
+      }
+    },
+    {
+      "id": "LIFE-058",
+      "scenarioIds": [
+        "C-008",
+        "C-019",
+        "C-020"
+      ],
+      "input": {
+        "payloadContentIds": [
+          "root",
+          "step2"
+        ],
+        "rootValid": true,
+        "anchorPipelineOutcome": "reservation_rejected"
+      },
+      "expectedOutcome": {
+        "loadedContentIds": [],
+        "preparationCalls": 0,
+        "impressions": 0,
+        "measurementAttempts": 0,
+        "tooltipAttached": false
+      }
+    },
+    {
+      "id": "LIFE-059",
+      "scenarioIds": [
+        "C-008",
+        "C-019",
+        "C-020"
+      ],
+      "input": {
+        "payloadContentIds": [
+          "root",
+          "step2"
+        ],
+        "rootValid": true,
+        "anchorPipelineOutcome": "measurement_failed"
+      },
+      "expectedOutcome": {
+        "loadedContentIds": [],
+        "preparationCalls": 1,
+        "impressions": 0,
+        "measurementAttempts": 6,
+        "tooltipAttached": false
+      }
+    },
+    {
+      "id": "LIFE-060",
+      "scenarioIds": [
+        "C-008",
+        "C-019",
+        "C-020"
+      ],
+      "input": {
+        "payloadContentIds": [
+          "root",
+          "step2"
+        ],
+        "rootValid": true,
+        "anchorPipelineOutcome": "success"
+      },
+      "expectedOutcome": {
+        "loadedContentIds": [],
+        "preparationCalls": 1,
+        "impressions": 1,
+        "measurementAttempts": 1,
+        "tooltipAttached": true
+      }
+    },
+    {
+      "id": "LIFE-061",
+      "scenarioIds": [
+        "C-021"
+      ],
+      "input": {
+        "attached": true,
+        "onClose": null,
+        "events": [],
+        "dismissReason": "timer"
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "trackingUrls": []
+      }
+    },
+    {
+      "id": "LIFE-062",
+      "scenarioIds": [
+        "C-021"
+      ],
+      "input": {
+        "attached": true,
+        "onClose": null,
+        "events": [],
+        "dismissReason": "outside_pointer"
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "trackingUrls": []
+      }
+    },
+    {
+      "id": "LIFE-063",
+      "scenarioIds": [
+        "C-021"
+      ],
+      "input": {
+        "attached": true,
+        "onClose": null,
+        "events": [],
+        "dismissReason": "dismissInApp"
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "trackingUrls": []
+      }
+    },
+    {
+      "id": "LIFE-064",
+      "scenarioIds": [
+        "C-021"
+      ],
+      "input": {
+        "attached": true,
+        "onClose": null,
+        "events": [],
+        "dismissReason": "anchor_loss"
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "trackingUrls": []
+      }
+    },
+    {
+      "id": "LIFE-065",
+      "scenarioIds": [
+        "C-021"
+      ],
+      "input": {
+        "attached": true,
+        "onClose": null,
+        "events": [],
+        "dismissReason": "different_campaign_replacement"
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "trackingUrls": []
+      }
+    },
+    {
+      "id": "LIFE-066",
+      "scenarioIds": [
+        "C-021"
+      ],
+      "input": {
+        "attached": true,
+        "actions": [
+          "dismissInApp",
+          "reentrant_dismissInApp_from_callback"
+        ]
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "physicalRemovals": 1
+      }
+    },
+    {
+      "id": "LIFE-067",
+      "scenarioIds": [
+        "C-022"
+      ],
+      "input": {
+        "attached": true,
+        "action": {
+          "action": "close",
+          "closeOnClick": false
+        }
+      },
+      "expectedOutcome": {
+        "closeCallbacks": 1,
+        "physicalRemovals": 1
+      }
+    },
+    {
+      "id": "LIFE-068",
+      "scenarioIds": [
+        "C-016"
+      ],
+      "input": {
+        "backdrop": false,
+        "dismissOnTapOutside": false,
+        "gesture": "outside_pointer_down_then_drag"
+      },
+      "expectedOutcome": {
+        "closesAtPointerDown": false,
+        "hostReceivesSameGesture": true,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-069",
+      "scenarioIds": [
+        "C-016"
+      ],
+      "input": {
+        "backdrop": false,
+        "dismissOnTapOutside": true,
+        "gesture": "outside_pointer_down_then_drag"
+      },
+      "expectedOutcome": {
+        "closesAtPointerDown": true,
+        "hostReceivesSameGesture": true,
+        "closeCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-070",
+      "scenarioIds": [
+        "C-016"
+      ],
+      "input": {
+        "backdrop": false,
+        "dismissOnTapOutside": false,
+        "action": "system_back",
+        "hostRouteLost": true
+      },
+      "expectedOutcome": {
+        "tooltipConsumesBack": false,
+        "closeCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-071",
+      "scenarioIds": [
+        "C-016"
+      ],
+      "input": {
+        "backdrop": true,
+        "dismissOnTapOutside": false,
+        "gesture": "outside_pointer_down_then_drag"
+      },
+      "expectedOutcome": {
+        "closesAtPointerDown": false,
+        "hostReceivesSameGesture": false,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-072",
+      "scenarioIds": [
+        "C-016"
+      ],
+      "input": {
+        "backdrop": true,
+        "dismissOnTapOutside": true,
+        "gesture": "outside_pointer_down_then_drag"
+      },
+      "expectedOutcome": {
+        "closesAtPointerDown": true,
+        "hostReceivesSameGesture": false,
+        "closeCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-073",
+      "scenarioIds": [
+        "C-016"
+      ],
+      "input": {
+        "backdrop": true,
+        "dismissOnTapOutside": false,
+        "action": "system_back",
+        "hostRouteLost": false
+      },
+      "expectedOutcome": {
+        "tooltipConsumesBack": true,
+        "closeCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-074",
+      "scenarioIds": [
+        "C-015"
+      ],
+      "input": {
+        "actions": [
+          "attach",
+          "anchor_window_rect_changes",
+          "drive_one_frame",
+          "remove"
+        ]
+      },
+      "expectedOutcome": {
+        "geometryUpdates": 1,
+        "chooseCallsAfterAttach": 0,
+        "extraImpressions": 0,
+        "trackingStopped": true
+      }
+    },
+    {
+      "id": "LIFE-075",
+      "scenarioIds": [
+        "C-020"
+      ],
+      "input": {
+        "actions": [
+          "attach_campaign_A",
+          "wrimp_ack",
+          "advance_clock_61000ms",
+          "reserve_campaign_A"
+        ]
+      },
+      "expectedOutcome": {
+        "reservationAccepted": false,
+        "sameCampaignReplacement": false
+      }
+    },
+    {
+      "id": "LIFE-076",
+      "scenarioIds": [
+        "C-024",
+        "B-009"
+      ],
+      "input": {
+        "source": "tooltip",
+        "pageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/anchor"
+        },
+        "actions": [
+          "open_step_to_form"
+        ],
+        "trigger": "ordinary_open_step",
+        "platform": "flutter",
+        "onCloseConfigured": true,
+        "closeEventUrl": "https://example.test/close"
+      },
+      "expectedOutcome": {
+        "sourceCloseCallbacks": 1,
+        "destinationPageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/anchor"
+        },
+        "sameWrimpScope": true,
+        "sourceCloseUrlAttempts": 1,
+        "ordinarySourceClosePreserved": true
+      }
+    },
+    {
+      "id": "LIFE-077",
+      "scenarioIds": [
+        "B-013"
+      ],
+      "input": {
+        "inputs": [
+          {
+            "attributeName": "shared",
+            "required": true,
+            "minLength": 2
+          },
+          {
+            "attributeName": "shared",
+            "minLength": 4
+          }
+        ],
+        "edits": [
+          {
+            "attributeName": "shared",
+            "value": "abc"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "sharedValue": "abc",
+        "validByOccurrence": [
+          true,
+          false
+        ],
+        "submitEnabled": false
+      }
+    },
+    {
+      "id": "LIFE-078",
+      "scenarioIds": [
+        "B-033"
+      ],
+      "input": {
+        "action": "follow_url",
+        "hostCallbackThrows": true
+      },
+      "expectedOutcome": {
+        "unhandledAsyncErrors": 0,
+        "safeReports": 1,
+        "actionCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-079",
+      "scenarioIds": [
+        "B-033"
+      ],
+      "input": {
+        "action": "follow_deeplink",
+        "hostCallbackThrows": true
+      },
+      "expectedOutcome": {
+        "unhandledAsyncErrors": 0,
+        "safeReports": 1,
+        "actionCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-080",
+      "scenarioIds": [
+        "B-033"
+      ],
+      "input": {
+        "action": "copy",
+        "hostCallbackThrows": true
+      },
+      "expectedOutcome": {
+        "unhandledAsyncErrors": 0,
+        "safeReports": 1,
+        "actionCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-081",
+      "scenarioIds": [
+        "B-033"
+      ],
+      "input": {
+        "action": "request_push",
+        "hostCallbackThrows": true
+      },
+      "expectedOutcome": {
+        "unhandledAsyncErrors": 0,
+        "safeReports": 1,
+        "actionCallbacks": 1
+      }
+    },
+    {
+      "id": "LIFE-082",
+      "scenarioIds": [
+        "C-001"
+      ],
+      "input": {
+        "actions": [
+          "register_A_selector_s",
+          "start_fetch_A",
+          "register_B_selector_s",
+          "complete_fetch_A",
+          "unregister_A"
+        ]
+      },
+      "expectedOutcome": {
+        "AResponseDiscarded": true,
+        "currentRegistration": "B",
+        "tooltipsAttachedFromA": 0
+      }
+    },
+    {
+      "id": "LIFE-083",
+      "scenarioIds": [
+        "C-001",
+        "C-011"
+      ],
+      "input": {
+        "anchorWindow": "dialog",
+        "activityWindow": "activity",
+        "anchorRectInOwnWindow": {
+          "x": 20,
+          "y": 30,
+          "width": 40,
+          "height": 40
+        }
+      },
+      "expectedOutcome": {
+        "overlayWindow": "dialog",
+        "coordinateSpace": "dialog"
+      }
+    },
+    {
+      "id": "LIFE-084",
+      "scenarioIds": [
+        "C-002"
+      ],
+      "input": {
+        "actions": [
+          "onReady",
+          "fetch_fails",
+          "onReady_again",
+          "rebuild"
+        ]
+      },
+      "expectedOutcome": {
+        "chooseCalls": 1,
+        "onceFlag": true,
+        "automaticRetry": false
+      }
+    },
+    {
+      "id": "LIFE-085",
+      "scenarioIds": [
+        "B-030"
+      ],
+      "input": {
+        "imeOpen": true,
+        "actions": [
+          "system_back"
+        ]
+      },
+      "expectedOutcome": {
+        "imeOpen": false,
+        "sessionFinished": false,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-086",
+      "scenarioIds": [
+        "B-030"
+      ],
+      "input": {
+        "focusedInput": true,
+        "actions": [
+          "successful_step_replace"
+        ],
+        "trigger": "submit_form_effect"
+      },
+      "expectedOutcome": {
+        "oldImeHidden": true,
+        "newInputAutofocused": false
+      }
+    },
+    {
+      "id": "LIFE-087",
+      "scenarioIds": [
+        "B-029",
+        "C-018",
+        "E-010"
+      ],
+      "input": {
+        "layoutDirection": "rtl",
+        "fontScale": 2,
+        "tooltipBackdrop": false,
+        "tooltipDismissOnOutside": false,
+        "tooltipAutoDismiss": 0
+      },
+      "expectedOutcome": {
+        "starsFollowLayoutDirection": true,
+        "starValuePreserved": true,
+        "textScaled": true,
+        "starSizeStyleDriven": true,
+        "tooltipAccessibilityDismiss": true,
+        "tooltipAnnouncedTimes": 1,
+        "focusStolen": false,
+        "clickableItemRole": "button"
+      }
+    },
+    {
+      "id": "LIFE-088",
+      "scenarioIds": [
+        "B-005",
+        "B-013",
+        "B-028"
+      ],
+      "input": {
+        "textInput": {
+          "placeholder": "Your answer",
+          "minLength": 2,
+          "maxLength": 10,
+          "showCounter": true
+        },
+        "submitValid": false
+      },
+      "expectedOutcome": {
+        "inputLabel": "Your answer",
+        "counterInDescription": true,
+        "minHintInDescription": true,
+        "submitSemanticsDisabled": true
+      }
+    },
+    {
+      "id": "LIFE-089",
+      "scenarioIds": [
+        "C-016",
+        "C-018"
+      ],
+      "input": {
+        "tooltipBackdrop": true,
+        "actions": [
+          "attach"
+        ]
+      },
+      "expectedOutcome": {
+        "announcementCount": 1,
+        "focusMovedToTooltip": true,
+        "accessibilityDismissAction": true
+      }
+    },
+    {
+      "id": "LIFE-090",
+      "scenarioIds": [
+        "B-030"
+      ],
+      "input": {
+        "platform": "android",
+        "matrix": {
+          "softInputMode": [
+            "adjustResize",
+            "adjustPan",
+            "adjustNothing"
+          ],
+          "decorFitsSystemWindows": [
+            true,
+            false
+          ],
+          "devices": [
+            {
+              "avd": "Medium_Phone_API_35",
+              "api": 35
+            },
+            {
+              "avd": "Pixel_9_API_34",
+              "api": 34
+            },
+            {
+              "avd": "Pixel_8_API_36",
+              "api": 36
+            }
+          ]
+        },
+        "actions": [
+          "focus_last_input",
+          "open_ime",
+          "scroll_to_submit"
+        ]
+      },
+      "expectedOutcome": {
+        "cases": 18,
+        "focusedInputReachableInEveryCase": true,
+        "submitReachableInEveryCase": true,
+        "unverifiedOnDeviceApis": {
+          "min": 21,
+          "max": 33
+        },
+        "lowerApiUnitCoverageRequired": true,
+        "failingAvailableDeviceCaseMustBeReportedBeforeIntegration": true
+      }
+    },
+    {
+      "id": "LIFE-091",
+      "scenarioIds": [
+        "B-030"
+      ],
+      "input": {
+        "platform": "ios",
+        "matrix": {
+          "delivery": [
+            "modal",
+            "bottom_sheet",
+            "full_screen"
+          ],
+          "orientation": [
+            "portrait",
+            "landscape"
+          ]
+        },
+        "actions": [
+          "focus_last_input",
+          "open_ime",
+          "scroll_to_submit"
+        ]
+      },
+      "expectedOutcome": {
+        "cases": 6,
+        "focusedInputReachableInEveryCase": true,
+        "submitReachableInEveryCase": true
+      }
+    },
+    {
+      "id": "LIFE-092",
+      "scenarioIds": [
+        "B-034"
+      ],
+      "input": {
+        "source": "modal",
+        "hasFormElements": false,
+        "actions": [
+          "setUser"
+        ]
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-093",
+      "scenarioIds": [
+        "B-034",
+        "D-017"
+      ],
+      "input": {
+        "source": "modal",
+        "hasFormElements": false,
+        "actions": [
+          "start_step_prepare",
+          "setUser",
+          "late_step_result"
+        ],
+        "platform": "android",
+        "trigger": "ordinary_open_step",
+        "openingPresent": true,
+        "closeOnClick": false
+      },
+      "expectedOutcome": {
+        "sourceVisible": true,
+        "destinationShown": false,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-094",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "modal",
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "missing_target",
+        "closeOnClick": true
+      },
+      "expectedOutcome": {
+        "sourceDismissals": 1,
+        "destinationShown": false,
+        "existingTestBehaviorPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-095",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "modal",
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "missing_target",
+        "closeOnClick": false
+      },
+      "expectedOutcome": {
+        "sourceDismissals": 0,
+        "destinationShown": false,
+        "existingTestBehaviorPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-096",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "modal",
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "prepare_null",
+        "closeOnClick": true
+      },
+      "expectedOutcome": {
+        "sourceDismissals": 1,
+        "destinationShown": false,
+        "existingTestBehaviorPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-097",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "modal",
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "prepare_null",
+        "closeOnClick": false
+      },
+      "expectedOutcome": {
+        "sourceDismissals": 0,
+        "destinationShown": false,
+        "existingTestBehaviorPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-098",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "success",
+        "closeOnClick": false
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": true,
+        "ordinaryBehaviorUnchanged": true
+      }
+    },
+    {
+      "id": "LIFE-099",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "ios",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "missing_target",
+        "closeOnClick": true
+      },
+      "expectedOutcome": {
+        "sourceDismissals": 1,
+        "destinationShown": false,
+        "ordinaryBehaviorUnchanged": true
+      }
+    },
+    {
+      "id": "LIFE-100",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "snackbar",
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "success",
+        "closeOnClick": true,
+        "configuredCloseEvent": true
+      },
+      "expectedOutcome": {
+        "sourceRemoved": false,
+        "durableWrimpRecordsAcrossTransition": 1,
+        "ordinaryBehaviorUnchanged": true
+      }
+    },
+    {
+      "id": "LIFE-101",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "snackbar",
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "success",
+        "closeOnClick": true,
+        "configuredCloseEvent": true
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "durableWrimpRecordsAcrossTransition": 1,
+        "ordinaryBehaviorUnchanged": true
+      }
+    },
+    {
+      "id": "LIFE-102",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "ios",
+        "source": "snackbar",
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "success",
+        "closeOnClick": true,
+        "configuredCloseEvent": true
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "durableWrimpRecordsAcrossTransition": 1,
+        "ordinaryBehaviorUnchanged": true
+      }
+    },
+    {
+      "id": "LIFE-103",
+      "scenarioIds": [
+        "C-004",
+        "D-011"
+      ],
+      "input": {
+        "path": "fetchAnchorContent",
+        "presentationLocked": true,
+        "anchorMeasurable": true,
+        "resultDelivery": "tooltip"
+      },
+      "expectedOutcome": {
+        "tooltipAttached": true,
+        "impressions": 1,
+        "lockInvalidatesAnchorRequest": false
+      }
+    },
+    {
+      "id": "LIFE-104",
+      "scenarioIds": [
+        "D-011"
+      ],
+      "input": {
+        "path": "automatic_trackView",
+        "presentationLocked": true
+      },
+      "expectedOutcome": {
+        "presentations": 0
+      }
+    },
+    {
+      "id": "LIFE-105",
+      "scenarioIds": [
+        "B-022",
+        "D-011"
+      ],
+      "input": {
+        "path": "submit_form_effect_open_step",
+        "hasFormElements": true,
+        "presentationLocked": true,
+        "stepOutcome": "success",
+        "presentationLockedAt": "click"
+      },
+      "expectedOutcome": {
+        "destinationShown": true,
+        "sourceCloseCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-106",
+      "scenarioIds": [
+        "B-009",
+        "B-022",
+        "B-025"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "form",
+        "hasFormElements": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "stepOutcome": "success",
+        "state": {
+          "rating": 4
+        },
+        "pageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/form"
+        },
+        "actions": [
+          "open_step",
+          "submit_on_destination"
+        ]
+      },
+      "expectedOutcome": {
+        "sameSession": true,
+        "stateSurvives": true,
+        "transferredPageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/form"
+        },
+        "sessionFinishedAtSourceRemoval": false,
+        "destinationSubmitEvents": 1,
+        "sourceRemovalAndCloseMatchExistingPlatformBehavior": true,
+        "transitionTokens": 0
+      }
+    },
+    {
+      "id": "LIFE-107",
+      "scenarioIds": [
+        "B-009",
+        "B-022",
+        "B-025"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "form",
+        "hasFormElements": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "stepOutcome": "success",
+        "state": {
+          "rating": 4
+        },
+        "pageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/form"
+        },
+        "actions": [
+          "open_step",
+          "submit_on_destination"
+        ]
+      },
+      "expectedOutcome": {
+        "sameSession": true,
+        "stateSurvives": true,
+        "transferredPageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/form"
+        },
+        "sessionFinishedAtSourceRemoval": false,
+        "destinationSubmitEvents": 1,
+        "sourceRemovalAndCloseMatchExistingPlatformBehavior": true,
+        "transitionTokens": 0
+      }
+    },
+    {
+      "id": "LIFE-108",
+      "scenarioIds": [
+        "B-009",
+        "B-022",
+        "B-025"
+      ],
+      "input": {
+        "platform": "ios",
+        "source": "form",
+        "hasFormElements": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "stepOutcome": "success",
+        "state": {
+          "rating": 4
+        },
+        "pageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/form"
+        },
+        "actions": [
+          "open_step",
+          "submit_on_destination"
+        ]
+      },
+      "expectedOutcome": {
+        "sameSession": true,
+        "stateSurvives": true,
+        "transferredPageContext": {
+          "type": "other",
+          "data": [],
+          "location": "/form"
+        },
+        "sessionFinishedAtSourceRemoval": false,
+        "destinationSubmitEvents": 1,
+        "sourceRemovalAndCloseMatchExistingPlatformBehavior": true,
+        "transitionTokens": 0
+      }
+    },
+    {
+      "id": "LIFE-109",
+      "scenarioIds": [
+        "B-022",
+        "B-025"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "form",
+        "hasFormElements": true,
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "stepOutcome": "missing_target"
+      },
+      "expectedOutcome": {
+        "sourceRemoved": false,
+        "destinationShown": false,
+        "sessionFinished": false,
+        "finishReason": null,
+        "formEvents": 0,
+        "transitionTokens": 0,
+        "sourceCloseNotDuplicated": true
+      }
+    },
+    {
+      "id": "LIFE-110",
+      "scenarioIds": [
+        "B-022",
+        "B-025"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "form",
+        "hasFormElements": true,
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "stepOutcome": "missing_target"
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": false,
+        "sessionFinished": true,
+        "finishReason": "dismiss",
+        "formEvents": 0,
+        "transitionTokens": 0,
+        "sourceCloseNotDuplicated": true
+      }
+    },
+    {
+      "id": "LIFE-111",
+      "scenarioIds": [
+        "B-022",
+        "B-025"
+      ],
+      "input": {
+        "platform": "ios",
+        "source": "form",
+        "hasFormElements": true,
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "stepOutcome": "missing_target"
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": false,
+        "sessionFinished": true,
+        "finishReason": "dismiss",
+        "formEvents": 0,
+        "transitionTokens": 0,
+        "sourceCloseNotDuplicated": true
+      }
+    },
+    {
+      "id": "LIFE-112",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "closeOnClick": false,
+        "preparationConfigured": true,
+        "stepOutcome": "prepare_null"
+      },
+      "expectedOutcome": {
+        "preparationCalls": 1,
+        "sourceVisible": true,
+        "destinationShown": false,
+        "sourceCloseCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-113",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "closeOnClick": false,
+        "preparationConfigured": true,
+        "stepOutcome": "prepare_timeout"
+      },
+      "expectedOutcome": {
+        "preparationCalls": 1,
+        "sourceVisible": true,
+        "destinationShown": false,
+        "sourceCloseCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-114",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "closeOnClick": false,
+        "preparationConfigured": true,
+        "stepOutcome": "prepare_error"
+      },
+      "expectedOutcome": {
+        "preparationCalls": 1,
+        "sourceVisible": true,
+        "destinationShown": false,
+        "sourceCloseCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-115",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "closeOnClick": false,
+        "preparationConfigured": true,
+        "stepOutcome": "delivery_method_mismatch"
+      },
+      "expectedOutcome": {
+        "preparationCalls": 1,
+        "sourceVisible": true,
+        "destinationShown": false,
+        "sourceCloseCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-116",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "closeOnClick": false,
+        "preparationConfigured": true,
+        "stepOutcome": "success",
+        "actions": [
+          "start_prepare",
+          "complete_prepare"
+        ]
+      },
+      "expectedOutcome": {
+        "preparationCalls": 1,
+        "sourceVisibleDuringWait": true,
+        "sourceRemovedOnSuccess": true,
+        "destinationShown": true,
+        "oneUiTurnForRemovalAndShow": true,
+        "sourceCloseMatchesExistingBehavior": true
+      }
+    },
+    {
+      "id": "LIFE-117",
+      "scenarioIds": [
+        "D-017"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "preparationConfigured": true,
+        "actions": [
+          "start_prepare",
+          "dismissInApp",
+          "complete_prepare"
+        ]
+      },
+      "expectedOutcome": {
+        "sourceDismissals": 1,
+        "destinationShown": false,
+        "lateResultIgnored": true
+      }
+    },
+    {
+      "id": "LIFE-118",
+      "scenarioIds": [
+        "D-017",
+        "B-034"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "form",
+        "hasFormElements": true,
+        "trigger": "ordinary_open_step",
+        "preparationConfigured": true,
+        "actions": [
+          "start_prepare",
+          "setUser",
+          "complete_prepare"
+        ]
+      },
+      "expectedOutcome": {
+        "sourceRemovedSilently": true,
+        "destinationShown": false,
+        "lateResultIgnored": true,
+        "closeCallbacks": 0
+      }
+    },
+    {
+      "id": "LIFE-119",
+      "scenarioIds": [
+        "C-021",
+        "C-024"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "tooltip",
+        "trigger": "ordinary_open_step",
+        "stepOutcome": "success",
+        "onCloseConfigured": false
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "sourceCloseCallbacks": 0,
+        "sourceCloseUrlAttempts": 0,
+        "deferredOrdinaryCloseBehaviorPreserved": true
+      }
+    },
+    {
+      "id": "LIFE-120",
+      "scenarioIds": [
+        "D-017",
+        "E-011"
+      ],
+      "input": {
+        "platform": "flutter",
+        "source": "modal",
+        "trigger": "ordinary_open_step",
+        "preparationConfigured": true,
+        "actions": [
+          "ordinary_open_step",
+          "repeat_ordinary_open_step_while_same_source_preparing",
+          "complete_preparation"
+        ]
+      },
+      "expectedOutcome": {
+        "preparationCalls": 1,
+        "openStepActionTrackingAttempts": 1,
+        "destinationPresentations": 1,
+        "repeatIgnoredBeforeTracking": true,
+        "sourceCloseMatchesExistingBehavior": true
+      }
+    },
+    {
+      "id": "LIFE-121",
+      "scenarioIds": [
+        "B-022",
+        "B-025",
+        "D-017"
+      ],
+      "input": {
+        "platform": "android",
+        "source": "form",
+        "hasFormElements": true,
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "preparationConfigured": true,
+        "stepOutcome": "prepare_null"
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": false,
+        "sessionFinished": true,
+        "sessionFinishCalls": 1,
+        "finishReason": "dismiss",
+        "formEvents": 0,
+        "transitionTokens": 0,
+        "sourceCloseNotDuplicated": true
+      }
+    },
+    {
+      "id": "LIFE-122",
+      "scenarioIds": [
+        "B-022",
+        "B-025",
+        "D-017"
+      ],
+      "input": {
+        "platform": "ios",
+        "source": "form",
+        "hasFormElements": true,
+        "openingPresent": true,
+        "trigger": "ordinary_open_step",
+        "closeOnClick": true,
+        "preparationConfigured": true,
+        "stepOutcome": "prepare_null"
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": false,
+        "sessionFinished": true,
+        "sessionFinishCalls": 1,
+        "finishReason": "dismiss",
+        "formEvents": 0,
+        "transitionTokens": 0,
+        "sourceCloseNotDuplicated": true
+      }
+    },
+    {
+      "id": "LIFE-123",
+      "scenarioIds": [
+        "B-022"
+      ],
+      "input": {
+        "trigger": "ordinary_open_step",
+        "step": 404,
+        "closeOnClick": true,
+        "stepOutcome": "missing",
+        "formEffect": false
+      },
+      "expectedOutcome": {
+        "sourceRemoved": true,
+        "destinationShown": false,
+        "closeCallbacks": 1,
+        "closeUrlsAttempts": 1,
+        "formEvents": 0
+      }
+    },
+    {
+      "id": "LIFE-124",
+      "scenarioIds": [
+        "B-022"
+      ],
+      "input": {
+        "trigger": "ordinary_open_step",
+        "step": 404,
+        "closeOnClick": false,
+        "stepOutcome": "missing",
+        "formEffect": false
+      },
+      "expectedOutcome": {
+        "sourceRemoved": false,
+        "destinationShown": false,
+        "closeCallbacks": 0,
+        "closeUrlsAttempts": 0,
+        "formEvents": 0
+      }
+    }
+  ]
+}

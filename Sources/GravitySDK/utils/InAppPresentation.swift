@@ -4,14 +4,17 @@ import Foundation
 internal final class InAppPresentation {
     private var isClosing = false
     private var result: Bool?
+    private var removalWaiters: [(Bool) -> Void] = []
     var isOpen: Bool { result == nil && !isClosing }
+    private let canDismiss: () -> Bool
     private let willClose: () -> Void
     private let performDismiss: (@escaping (Bool) -> Void) -> Void
     private let didDismiss: (Bool) -> Void
 
-    init(willClose: @escaping () -> Void = {},
+    init(canDismiss: @escaping () -> Bool = { true }, willClose: @escaping () -> Void = {},
          performDismiss: @escaping (@escaping (Bool) -> Void) -> Void,
          didDismiss: @escaping (Bool) -> Void) {
+        self.canDismiss = canDismiss
         self.willClose = willClose
         self.performDismiss = performDismiss
         self.didDismiss = didDismiss
@@ -26,15 +29,25 @@ internal final class InAppPresentation {
         didDismiss(true)
     }
 
+    /// A form-bearing ordinary step keeps the existing early dismissal, then
+    /// attaches its destination after UIKit has completed removing that source.
+    func afterCurrentDismissal(_ completion: @escaping (Bool) -> Void) {
+        if let result { completion(result) }
+        else if isClosing { removalWaiters.append(completion) }
+        else { completion(false) }
+    }
+
     func close(completion: @escaping (Bool) -> Void = { _ in }) {
-        guard result == nil, !isClosing else { completion(false); return }
+        guard result == nil, !isClosing, canDismiss() else { completion(false); return }
         isClosing = true
         willClose()
         performDismiss { [self] success in
             guard result == nil else { return }
             result = success
             didDismiss(success)
+            let waiters = removalWaiters; removalWaiters.removeAll()
             completion(success)
+            waiters.forEach { $0(success) }
         }
     }
 }
@@ -102,9 +115,12 @@ internal final class SnackbarContainerHostOwner {
     deinit { onRemoval() }
 }
 
+internal protocol GravityInAppHost: UIViewController {}
+
 /// Observes host removal while leaving SDK-owned dismissal completion in charge.
-internal final class InAppHostingController<Content: View>: UIHostingController<Content> {
+internal class InAppHostingController<Content: View>: UIHostingController<Content>, GravityInAppHost {
     var onExternalRemoval: (() -> Void)?
+    var observesExternalRemoval: Bool { true }
     private var hasAppeared = false
 
     override func viewDidAppear(_ animated: Bool) {
@@ -114,7 +130,7 @@ internal final class InAppHostingController<Content: View>: UIHostingController<
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard hasAppeared else { return }
+        guard hasAppeared, observesExternalRemoval else { return }
         if isBeingDismissed || presentingViewController == nil
             || (presentedViewController == nil && viewIfLoaded?.window == nil) {
             onExternalRemoval?()

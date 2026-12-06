@@ -16,6 +16,21 @@ final class InAppPresentationTests: XCTestCase {
         XCTAssertEqual(events, ["animate", "close", "navigate"])
     }
 
+    func testRejectedPreflightLeavesPresentationOpenAndRetryable() {
+        var covered = true
+        var events: [String] = []
+        let presentation = InAppPresentation(canDismiss: { !covered },
+            willClose: { events.append("willClose") },
+            performDismiss: { events.append("remove"); $0(true) },
+            didDismiss: { _ in events.append("didClose") })
+        presentation.close { XCTAssertFalse($0) }
+        XCTAssertTrue(presentation.isOpen)
+        XCTAssertTrue(events.isEmpty)
+        covered = false
+        presentation.close { XCTAssertTrue($0) }
+        XCTAssertEqual(events, ["willClose", "remove", "didClose"])
+    }
+
     func testTargetingAndMissingContent() {
         let registry = InAppPresentationRegistry()
         var aClosed = false

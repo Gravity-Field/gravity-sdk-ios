@@ -7,11 +7,48 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		485ED0794FF6A08D5236A081 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 859014B87CC5D3299ED4B17A /* Foundation.framework */; };
+		67922FF9E7CB8EF06AA9756B /* TemporarySDKFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F85F55FB3F23E96FCF9D5204 /* TemporarySDKFixture.swift */; };
+		67C702F0CC57045AC9F1A5ED /* FormAcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9AD9E9FE1D30DAC79684863 /* FormAcceptanceTests.swift */; };
+		7D6ECBAF2D7A2A452CB42BD9 /* presentation-lifecycle.json in Resources */ = {isa = PBXBuildFile; fileRef = 0F7CE9F4F30F353D4032BB67 /* presentation-lifecycle.json */; };
+		800DF0EFAD839D3F2E661E24 /* NetworkTestGuard.m in Sources */ = {isa = PBXBuildFile; fileRef = 28436A97129DD535893FCF5E /* NetworkTestGuard.m */; };
 		8567BFB92F47B2EB0037DA94 /* GravitySDK in Frameworks */ = {isa = PBXBuildFile; productRef = 8567BFB82F47B2EB0037DA94 /* GravitySDK */; };
+		AFE2194835C15FE4DB17E6EE /* RecordingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F6063E881AA2457146E7B7 /* RecordingServer.swift */; };
+		C1F72095EDDC68837E1D28B5 /* FormPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC875AAC37EBA6D2966880B8 /* FormPresentationTests.swift */; };
+		D359F6D6903B2C26300E1082 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 859014B87CC5D3299ED4B17A /* Foundation.framework */; };
+		E0E0C1C01E6F225C0F211418 /* GravitySDK in Frameworks */ = {isa = PBXBuildFile; productRef = 50CB9950AA6FFB67BEC19FC0 /* GravitySDK */; };
+		B0928ACDC72143F416C63925 /* form_step_targets.json in Resources */ = {isa = PBXBuildFile; fileRef = A5EC2B29F370CB1F62F1A382 /* form_step_targets.json */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		76297422F8184D084592D9A6 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8567BFA12F47B2AD0037DA94 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8567BFA82F47B2AD0037DA94;
+			remoteInfo = GravitySDKDemo;
+		};
+		8EE24E083E6889197C4AF5EB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8567BFA12F47B2AD0037DA94 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8567BFA82F47B2AD0037DA94;
+			remoteInfo = GravitySDKDemo;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		0F7CE9F4F30F353D4032BB67 /* presentation-lifecycle.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "presentation-lifecycle.json"; path = "../../../Tests/GravitySDKTests/Fixtures/presentation-lifecycle.json"; sourceTree = "<group>"; };
+		28436A97129DD535893FCF5E /* NetworkTestGuard.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = NetworkTestGuard.m; path = ../../../Tests/NetworkTestGuard/NetworkTestGuard.m; sourceTree = "<group>"; };
+		69A02F329369F1770AA585E2 /* FormUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FormUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		76F6063E881AA2457146E7B7 /* RecordingServer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RecordingServer.swift; path = ../../../Tests/GravitySDKTests/RecordingServer.swift; sourceTree = "<group>"; };
 		8567BFA92F47B2AD0037DA94 /* GravitySDKDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GravitySDKDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		859014B87CC5D3299ED4B17A /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		C9AD9E9FE1D30DAC79684863 /* FormAcceptanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FormAcceptanceTests.swift; sourceTree = "<group>"; };
+		EC875AAC37EBA6D2966880B8 /* FormPresentationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = FormPresentationTests.swift; sourceTree = "<group>"; };
+		F85F55FB3F23E96FCF9D5204 /* TemporarySDKFixture.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TemporarySDKFixture.swift; path = ../../../Tests/GravitySDKTests/TemporarySDKFixture.swift; sourceTree = "<group>"; };
+		F9F4CD156DE32CE6F5FB2BE9 /* FormIntegrationTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FormIntegrationTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A5EC2B29F370CB1F62F1A382 /* form_step_targets.json */ = {isa = PBXFileReference; includeInIndex = 1; name = "form_step_targets.json"; path = "../../../Tests/GravitySDKTests/Fixtures/form_step_targets.json"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -36,6 +73,14 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		28C5787B98DB75B4BEC942BE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				485ED0794FF6A08D5236A081 /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		8567BFA62F47B2AD0037DA94 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -44,14 +89,35 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		90435EBDDBDE3DD516D5F086 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D359F6D6903B2C26300E1082 /* Foundation.framework in Frameworks */,
+				E0E0C1C01E6F225C0F211418 /* GravitySDK in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		6DF7FEFD536636DF0E9A2415 /* FormUITests */ = {
+			isa = PBXGroup;
+			children = (
+				C9AD9E9FE1D30DAC79684863 /* FormAcceptanceTests.swift */,
+			);
+			name = FormUITests;
+			path = FormUITests;
+			sourceTree = "<group>";
+		};
 		8567BFA02F47B2AD0037DA94 = {
 			isa = PBXGroup;
 			children = (
 				8567BFAB2F47B2AD0037DA94 /* GravitySDKDemo */,
 				8567BFAA2F47B2AD0037DA94 /* Products */,
+				A3A1BE7F86E24E40D65F1BC3 /* Frameworks */,
+				6DF7FEFD536636DF0E9A2415 /* FormUITests */,
+				A5AD1DA132CCE08AFED5016E /* FormIntegrationTests */,
 			);
 			sourceTree = "<group>";
 		};
@@ -59,13 +125,63 @@
 			isa = PBXGroup;
 			children = (
 				8567BFA92F47B2AD0037DA94 /* GravitySDKDemo.app */,
+				69A02F329369F1770AA585E2 /* FormUITests.xctest */,
+				F9F4CD156DE32CE6F5FB2BE9 /* FormIntegrationTests.xctest */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		8AD7AB4AFFA091FCD0BF7F55 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				859014B87CC5D3299ED4B17A /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		A3A1BE7F86E24E40D65F1BC3 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				8AD7AB4AFFA091FCD0BF7F55 /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		A5AD1DA132CCE08AFED5016E /* FormIntegrationTests */ = {
+			isa = PBXGroup;
+			children = (
+				EC875AAC37EBA6D2966880B8 /* FormPresentationTests.swift */,
+				F85F55FB3F23E96FCF9D5204 /* TemporarySDKFixture.swift */,
+				28436A97129DD535893FCF5E /* NetworkTestGuard.m */,
+				A5EC2B29F370CB1F62F1A382 /* form_step_targets.json */,
+				0F7CE9F4F30F353D4032BB67 /* presentation-lifecycle.json */,
+				76F6063E881AA2457146E7B7 /* RecordingServer.swift */,
+			);
+			name = FormIntegrationTests;
+			path = FormIntegrationTests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0E78393964280EB2BE1BE3BF /* FormUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 850DB91736F050701504A436 /* Build configuration list for PBXNativeTarget "FormUITests" */;
+			buildPhases = (
+				9C3EC3AA7FE7A3D491CB6B80 /* Sources */,
+				28C5787B98DB75B4BEC942BE /* Frameworks */,
+				831F5E28A35A840239A47EFF /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D3FF6851779796DF7B14DE72 /* PBXTargetDependency */,
+			);
+			name = FormUITests;
+			productName = FormUITests;
+			productReference = 69A02F329369F1770AA585E2 /* FormUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		8567BFA82F47B2AD0037DA94 /* GravitySDKDemo */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 8567BFB42F47B2AE0037DA94 /* Build configuration list for PBXNativeTarget "GravitySDKDemo" */;
@@ -88,6 +204,27 @@
 			productName = GravitySDKDemo;
 			productReference = 8567BFA92F47B2AD0037DA94 /* GravitySDKDemo.app */;
 			productType = "com.apple.product-type.application";
+		};
+		DC2CE9D0CCD65C3329375DA3 /* FormIntegrationTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1394C7D57A5C1C30375EB105 /* Build configuration list for PBXNativeTarget "FormIntegrationTests" */;
+			buildPhases = (
+				1720658C9EA746187CCF95B4 /* Sources */,
+				90435EBDDBDE3DD516D5F086 /* Frameworks */,
+				107843CA2B9D594C217F3ECC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				682AB773654A62379A094662 /* PBXTargetDependency */,
+			);
+			name = FormIntegrationTests;
+			packageProductDependencies = (
+				50CB9950AA6FFB67BEC19FC0 /* GravitySDK */,
+			);
+			productName = FormIntegrationTests;
+			productReference = F9F4CD156DE32CE6F5FB2BE9 /* FormIntegrationTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -122,11 +259,29 @@
 			projectRoot = "";
 			targets = (
 				8567BFA82F47B2AD0037DA94 /* GravitySDKDemo */,
+				0E78393964280EB2BE1BE3BF /* FormUITests */,
+				DC2CE9D0CCD65C3329375DA3 /* FormIntegrationTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		107843CA2B9D594C217F3ECC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B0928ACDC72143F416C63925 /* form_step_targets.json in Resources */,
+				7D6ECBAF2D7A2A452CB42BD9 /* presentation-lifecycle.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		831F5E28A35A840239A47EFF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		8567BFA72F47B2AD0037DA94 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -137,6 +292,17 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		1720658C9EA746187CCF95B4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C1F72095EDDC68837E1D28B5 /* FormPresentationTests.swift in Sources */,
+				67922FF9E7CB8EF06AA9756B /* TemporarySDKFixture.swift in Sources */,
+				800DF0EFAD839D3F2E661E24 /* NetworkTestGuard.m in Sources */,
+				AFE2194835C15FE4DB17E6EE /* RecordingServer.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		8567BFA52F47B2AD0037DA94 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -144,9 +310,85 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		9C3EC3AA7FE7A3D491CB6B80 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				67C702F0CC57045AC9F1A5ED /* FormAcceptanceTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		682AB773654A62379A094662 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = GravitySDKDemo;
+			target = 8567BFA82F47B2AD0037DA94 /* GravitySDKDemo */;
+			targetProxy = 76297422F8184D084592D9A6 /* PBXContainerItemProxy */;
+		};
+		D3FF6851779796DF7B14DE72 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = GravitySDKDemo;
+			target = 8567BFA82F47B2AD0037DA94 /* GravitySDKDemo */;
+			targetProxy = 8EE24E083E6889197C4AF5EB /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		01AD6E30FCEE2A0F5599E817 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.gravityfield.GravitySDKDemo.FormUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = GravitySDKDemo;
+			};
+			name = Debug;
+		};
+		19BFDA4DFDE19FD829FD6F15 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../Tests/NetworkTestGuard/include";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.gravityfield.GravitySDKDemo.FormIntegrationTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GravitySDKDemo.app/GravitySDKDemo";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		71B6393EA054E742C8D955D5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../Tests/NetworkTestGuard/include";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.gravityfield.GravitySDKDemo.FormIntegrationTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/GravitySDKDemo.app/GravitySDKDemo";
+			};
+			name = Debug;
+		};
 		8567BFB22F47B2AE0037DA94 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -322,9 +564,44 @@
 			};
 			name = Release;
 		};
+		997DFA40E7A7BFE08412B0AD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.gravityfield.GravitySDKDemo.FormUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = GravitySDKDemo;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		1394C7D57A5C1C30375EB105 /* Build configuration list for PBXNativeTarget "FormIntegrationTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				19BFDA4DFDE19FD829FD6F15 /* Release */,
+				71B6393EA054E742C8D955D5 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		850DB91736F050701504A436 /* Build configuration list for PBXNativeTarget "FormUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				997DFA40E7A7BFE08412B0AD /* Release */,
+				01AD6E30FCEE2A0F5599E817 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		8567BFA42F47B2AD0037DA94 /* Build configuration list for PBXProject "GravitySDKDemo" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -353,6 +630,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		50CB9950AA6FFB67BEC19FC0 /* GravitySDK */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GravitySDK;
+		};
 		8567BFB82F47B2EB0037DA94 /* GravitySDK */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = GravitySDK;

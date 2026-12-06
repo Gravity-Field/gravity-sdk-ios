@@ -6,6 +6,7 @@ struct GravitySnackbarContent: View {
     let impressionSession: ModalImpressionSession
     let dismissalTimer: SnackbarTimer
     var visibilityClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    var animateEntrance: Bool = true
     var onImpression: () -> Void = {}
     let onClickCallback: (OnClickModel) -> Void
     let onDismiss: () -> Void
@@ -57,11 +58,13 @@ struct GravitySnackbarContent: View {
         }
         .ignoresSafeArea(.container, edges: .horizontal)
         .onAppear {
+            if (content.variables?.elements ?? []).contains(where: { $0.formInput != nil || $0.onClick?.action == .submitForm }) {
+                GravityLogger.i(prefix: "Form", "Snackbar does not host form controls")
+            }
             guard !hasStartedTimer else { return }
             hasStartedTimer = true
-            withAnimation(.easeOut(duration: 0.3)) {
-                showSnackbar = true
-            }
+            if animateEntrance { withAnimation(.easeOut(duration: 0.3)) { showSnackbar = true } }
+            else { showSnackbar = true }
 
             startDismissalTimer()
         }
@@ -119,7 +122,7 @@ struct GravitySnackbarContent: View {
                 .onChange(of: geometry.size) { _ in onContentSizeChange() }
         })
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .applyIf(onClick != nil) { view in
+        .applyIf(onClick != nil && onClick?.action != .submitForm) { view in
             view.onTapGesture {
                 onClickCallback(onClick!)
             }
@@ -211,7 +214,8 @@ struct GravitySnackbarContent: View {
                     Spacer().frame(height: 12)
                     GravityButton(
                         element: button,
-                        onClickCallback: onClickCallback
+                        onClickCallback: onClickCallback,
+                        enabled: button.onClick?.action != .submitForm
                     )
                 }
             }

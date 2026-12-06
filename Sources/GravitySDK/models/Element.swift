@@ -7,6 +7,9 @@ public struct Element: Decodable {
     public let onClick: OnClickModel?
     public let itemCard: ItemCard?
     public let style: Style
+    internal let ratingStyle: FormRatingStyle
+    internal let formInput: FormInput?
+    internal let visibleWhen: FormCondition?
     
     public init(
         type: ElementType,
@@ -22,21 +25,40 @@ public struct Element: Decodable {
         self.onClick = onClick
         self.itemCard = itemCard
         self.style = style
+        self.ratingStyle = FormRatingStyle()
+        self.formInput = nil
+        self.visibleWhen = nil
     }
 
     enum CodingKeys: String, CodingKey {
-        case type, text, src, onClick, itemCard, style
+        case type, text, src, onClick, itemCard, style, visibleWhen
     }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        type = try container.decode(ElementType.self, forKey: .type)
-        text = try container.decodeIfPresent(String.self, forKey: .text)
-        src = try container.decodeIfPresent(String.self, forKey: .src)
-        onClick = try container.decodeIfPresent(OnClickModel.self, forKey: .onClick)
-        itemCard = try container.decodeIfPresent(ItemCard.self, forKey: .itemCard)
-        style = try container.decodeIfPresent(Style.self, forKey: .style) ?? Style.empty
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+            self = Element(type: .unknown("malformed")); return
+        }
+        let rawType = (try? c.decode(String.self, forKey: .type)) ?? "malformed"
+        let candidate = ElementType.fromString(rawType)
+        var parsedInput: FormInput?
+        var condition: FormCondition?
+        var valid = rawType != "malformed"
+        do {
+            if candidate == .textInput || candidate == .optionSelect { parsedInput = try FormInput(from: decoder) }
+            if c.contains(.visibleWhen) { condition = try c.decode(FormCondition.self, forKey: .visibleWhen) }
+        } catch { valid = false }
+        type = valid ? candidate : .unknown(rawType)
+        text = try? c.decodeIfPresent(String.self, forKey: .text)
+        src = try? c.decodeIfPresent(String.self, forKey: .src)
+        onClick = try? c.decodeIfPresent(OnClickModel.self, forKey: .onClick)
+        itemCard = try? c.decodeIfPresent(ItemCard.self, forKey: .itemCard)
+        style = valid ? ((try? c.decode(Style.self, forKey: .style)) ?? .empty) : .empty
+        ratingStyle = (try? c.decode(FormStyleProjection.self, forKey: .style))?.rating ?? FormRatingStyle()
+        formInput = valid ? parsedInput : nil
+        visibleWhen = valid ? condition : nil
+        if !valid { GravityLogger.i(prefix: "Form", "Malformed element demoted") }
     }
+
 }
 
 public enum ElementType: Decodable, Equatable {
@@ -47,6 +69,8 @@ public enum ElementType: Decodable, Equatable {
     case spacer
     case productsContainer
     case itemsContainer
+    case textInput
+    case optionSelect
     case unknown(String)
     
     public init(from decoder: Decoder) throws {
@@ -57,6 +81,8 @@ public enum ElementType: Decodable, Equatable {
     
     public static func fromString(_ type: String) -> ElementType {
         switch type {
+        case "textInput", "text-input", "text_input": return .textInput
+        case "optionSelect", "option-select", "option_select": return .optionSelect
         case "image": return .image
         case "text": return .text
         case "webview": return .webview
@@ -78,6 +104,7 @@ public struct OnClickModel: Decodable {
     public let type: FollowUrlType?
     public let deeplink: String?
     public let closeOnClick: Bool
+    internal let formAction: FormAction?
     
     public init(
         action: Action,
@@ -97,6 +124,7 @@ public struct OnClickModel: Decodable {
         self.type = type
         self.deeplink = deeplink
         self.closeOnClick = closeOnClick
+        self.formAction = nil
     }
 
     enum CodingKeys: String, CodingKey {
@@ -104,29 +132,39 @@ public struct OnClickModel: Decodable {
     }
 
     public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        action = try container.decode(Action.self, forKey: .action)
-        copyData = try container.decodeIfPresent(String.self, forKey: .copyData)
-        step = try container.decodeIfPresent(Int.self, forKey: .step)
-        itemId = try container.decodeIfPresent(String.self, forKey: .itemId)
-        url = try container.decodeIfPresent(String.self, forKey: .url)
-        type = try container.decodeIfPresent(FollowUrlType.self, forKey: .type) ?? .browser
-        deeplink = try container.decodeIfPresent(String.self, forKey: .deeplink)
-        closeOnClick = try container.decodeIfPresent(Bool.self, forKey: .closeOnClick) ?? true
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let candidate = try c.decode(Action.self, forKey: .action)
+        if candidate == .submitForm {
+            copyData = nil; step = nil; itemId = nil; url = nil; type = nil; deeplink = nil
+            do {
+                let parsed = try FormAction(from: decoder)
+                closeOnClick = c.contains(.closeOnClick) ? try c.decode(Bool.self, forKey: .closeOnClick) : true
+                formAction = parsed
+                action = .submitForm
+            } catch {
+                action = .unknown("submit_form"); closeOnClick = false; formAction = nil
+                GravityLogger.i(prefix: "Form", "Malformed submit action demoted")
+            }
+        } else {
+            action = candidate
+            copyData = try c.decodeIfPresent(String.self, forKey: .copyData)
+            step = try c.decodeIfPresent(Int.self, forKey: .step)
+            itemId = try c.decodeIfPresent(String.self, forKey: .itemId)
+            url = try c.decodeIfPresent(String.self, forKey: .url)
+            type = try c.decodeIfPresent(FollowUrlType.self, forKey: .type) ?? .browser
+            deeplink = try c.decodeIfPresent(String.self, forKey: .deeplink)
+            closeOnClick = try c.decodeIfPresent(Bool.self, forKey: .closeOnClick) ?? true
+            formAction = nil
+        }
     }
 
-    public func copyWith(itemId: String?) -> OnClickModel {
-        OnClickModel(
-            action: action,
-            copyData: copyData,
-            step: step,
-            itemId: itemId,
-            url: url,
-            type: type,
-            deeplink: deeplink,
-            closeOnClick: closeOnClick
-        )
+    private init(copy: OnClickModel, itemId: String?) {
+        action = copy.action; copyData = copy.copyData; step = copy.step
+        self.itemId = itemId; url = copy.url; type = copy.type; deeplink = copy.deeplink
+        closeOnClick = copy.closeOnClick; formAction = copy.formAction
     }
+    public func copyWith(itemId: String?) -> OnClickModel { OnClickModel(copy: self, itemId: itemId) }
+
 }
 
 public enum FollowUrlType: Decodable, Equatable {

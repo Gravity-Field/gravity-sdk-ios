@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GravityFullScreenContent: View {
+    var formOpening: FormOpening? = nil
     let content: CampaignContent
     let campaign: Campaign
     let impressionSession: ModalImpressionSession
@@ -63,6 +64,7 @@ struct GravityFullScreenContent: View {
                         .background(GravityScrollConfiguration(isEnabled: contentHeight > max(0, geometry.size.height - (padding?.top ?? 0) - (padding?.bottom ?? 0)) + 0.5))
                         .gravityScrollContent()
                     }
+                    .accessibilityIdentifier("gravity.form.scroll")
                     .gravityScrollBehavior(isEnabled: contentHeight > max(0, geometry.size.height - (padding?.top ?? 0) - (padding?.bottom ?? 0)) + 0.5)
                     .padding(EdgeInsets(top: padding?.top ?? 0, leading: padding?.left ?? 0,
                                         bottom: padding?.bottom ?? 0, trailing: padding?.right ?? 0))
@@ -84,9 +86,11 @@ struct GravityFullScreenContent: View {
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .onAppear {
+                formOpening?.appeared = true
             guard !hasSentImpression else { return }
             hasSentImpression = true
             ContentEventService.instance.sendContentImpression(content, campaign)
         }
+        .environment(\.gravityFormOpening, formOpening)
     }
 }

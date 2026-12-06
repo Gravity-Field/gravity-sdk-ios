@@ -164,7 +164,8 @@ private struct GravityInlineContentView: View {
                                     onClickModel: onClickModel,
                                     content: content,
                                     campaign: campaign,
-                                    viewController: viewController
+                                    viewController: viewController,
+                                    pageContext: contentState.pageContext
                                 )
                             }
                         )
@@ -249,7 +250,7 @@ private struct GravityInlineContentView: View {
                 let content = campaign?.payload.first?.contents.firstByStep()
                 let backendHeight = content?.variables?.frameUI?.container.style?.size?.height
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
-                if contentState.complete(load, value: campaign, height: height) {
+                if contentState.complete(load, value: campaign, height: height, pageContext: pageContext) {
                     loadContent(pageContext: pageContextProvider.pageContext ?? pageContext,
                                 rules: pageContextProvider.rules)
                 }

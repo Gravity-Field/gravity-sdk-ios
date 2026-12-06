@@ -1,0 +1,838 @@
+[
+  {
+    "name": "equal_numbers_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "equal",
+      "value": 4
+    },
+    "state": {
+      "score": 4
+    },
+    "expected": true,
+    "id": "B-COND-001",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "not_equal_numbers_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "not_equal",
+      "value": 4
+    },
+    "state": {
+      "score": 5
+    },
+    "expected": true,
+    "id": "B-COND-002",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "less_numbers_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "less",
+      "value": 4
+    },
+    "state": {
+      "score": 3
+    },
+    "expected": true,
+    "id": "B-COND-003",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "less_or_equal_numbers_boundary_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "less_or_equal",
+      "value": 4
+    },
+    "state": {
+      "score": 4
+    },
+    "expected": true,
+    "id": "B-COND-004",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "more_numbers_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "more",
+      "value": 4
+    },
+    "state": {
+      "score": 5
+    },
+    "expected": true,
+    "id": "B-COND-005",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "more_or_equal_numbers_boundary_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "more_or_equal",
+      "value": 4
+    },
+    "state": {
+      "score": 4
+    },
+    "expected": true,
+    "id": "B-COND-006",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_empty_number_zero_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "is_empty"
+    },
+    "state": {
+      "score": 0
+    },
+    "expected": false,
+    "id": "B-COND-007",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_not_empty_number_zero_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "is_not_empty"
+    },
+    "state": {
+      "score": 0
+    },
+    "expected": true,
+    "id": "B-COND-008",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "string_10_equal_number_9_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "equal",
+      "value": 9
+    },
+    "state": {
+      "score": "10"
+    },
+    "expected": false,
+    "id": "B-COND-009",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "string_10_more_number_9_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "more",
+      "value": 9
+    },
+    "state": {
+      "score": "10"
+    },
+    "expected": false,
+    "id": "B-COND-010",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "less_or_equal_missing_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "less_or_equal",
+      "value": 4
+    },
+    "state": {},
+    "expected": false,
+    "id": "B-COND-011",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "not_equal_missing_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "not_equal",
+      "value": 4
+    },
+    "state": {},
+    "expected": true,
+    "id": "B-COND-012",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_empty_empty_string_true",
+    "condition": {
+      "attributeName": "comment",
+      "operator": "is_empty"
+    },
+    "state": {
+      "comment": ""
+    },
+    "expected": true,
+    "id": "B-COND-013",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_empty_whitespace_string_true",
+    "condition": {
+      "attributeName": "comment",
+      "operator": "is_empty"
+    },
+    "state": {
+      "comment": "  "
+    },
+    "expected": true,
+    "id": "B-COND-014",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_empty_missing_true",
+    "condition": {
+      "attributeName": "comment",
+      "operator": "is_empty"
+    },
+    "state": {},
+    "expected": true,
+    "id": "B-COND-015",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "cross_type_number_4_equal_string_4_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "equal",
+      "value": "4"
+    },
+    "state": {
+      "score": 4
+    },
+    "expected": false,
+    "id": "B-COND-016",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "nested_all_with_any_true",
+    "condition": {
+      "all": [
+        {
+          "attributeName": "rating",
+          "operator": "more_or_equal",
+          "value": 4
+        },
+        {
+          "any": [
+            {
+              "attributeName": "feedback",
+              "operator": "is_empty"
+            },
+            {
+              "attributeName": "feedback",
+              "operator": "equal",
+              "value": "great"
+            }
+          ]
+        }
+      ]
+    },
+    "state": {
+      "rating": 5,
+      "feedback": "great"
+    },
+    "expected": true,
+    "id": "B-COND-017",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "nested_any_with_all_false",
+    "condition": {
+      "any": [
+        {
+          "attributeName": "rating",
+          "operator": "less",
+          "value": 3
+        },
+        {
+          "all": [
+            {
+              "attributeName": "feedback",
+              "operator": "is_not_empty"
+            },
+            {
+              "attributeName": "rating",
+              "operator": "equal",
+              "value": 5
+            }
+          ]
+        }
+      ]
+    },
+    "state": {
+      "rating": 5,
+      "feedback": " "
+    },
+    "expected": false,
+    "id": "B-COND-018",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "scenario_rating_lte_3_null_false",
+    "condition": {
+      "attributeName": "rating",
+      "operator": "less_or_equal",
+      "value": 3
+    },
+    "state": {
+      "rating": null
+    },
+    "expected": false,
+    "id": "B-COND-019",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "scenario_rating_lte_3_two_true",
+    "condition": {
+      "attributeName": "rating",
+      "operator": "less_or_equal",
+      "value": 3
+    },
+    "state": {
+      "rating": 2
+    },
+    "expected": true,
+    "id": "B-COND-020",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "scenario_rating_gte_4_five_true",
+    "condition": {
+      "attributeName": "rating",
+      "operator": "more_or_equal",
+      "value": 4
+    },
+    "state": {
+      "rating": 5
+    },
+    "expected": true,
+    "id": "B-COND-021",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "numeric_int_equals_double_true",
+    "condition": {
+      "attributeName": "score",
+      "operator": "equal",
+      "value": 4.0
+    },
+    "state": {
+      "score": 4
+    },
+    "expected": true,
+    "id": "B-COND-022",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "not_equal_same_numbers_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "not_equal",
+      "value": 5
+    },
+    "state": {
+      "score": 5
+    },
+    "expected": false,
+    "id": "B-COND-023",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_not_empty_text_true",
+    "condition": {
+      "attributeName": "comment",
+      "operator": "is_not_empty"
+    },
+    "state": {
+      "comment": "useful"
+    },
+    "expected": true,
+    "id": "B-COND-024",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "is_not_empty_whitespace_false",
+    "condition": {
+      "attributeName": "comment",
+      "operator": "is_not_empty"
+    },
+    "state": {
+      "comment": " \t "
+    },
+    "expected": false,
+    "id": "B-COND-025",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "equal_strings_true",
+    "condition": {
+      "attributeName": "status",
+      "operator": "equal",
+      "value": "ready"
+    },
+    "state": {
+      "status": "ready"
+    },
+    "expected": true,
+    "id": "B-COND-026",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "not_equal_strings_true",
+    "condition": {
+      "attributeName": "status",
+      "operator": "not_equal",
+      "value": "ready"
+    },
+    "state": {
+      "status": "waiting"
+    },
+    "expected": true,
+    "id": "B-COND-027",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "less_numbers_false",
+    "condition": {
+      "attributeName": "score",
+      "operator": "less",
+      "value": 4
+    },
+    "state": {
+      "score": 5
+    },
+    "expected": false,
+    "id": "B-COND-028",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "all_group_false",
+    "condition": {
+      "all": [
+        {
+          "attributeName": "rating",
+          "operator": "more",
+          "value": 3
+        },
+        {
+          "attributeName": "feedback",
+          "operator": "is_not_empty"
+        }
+      ]
+    },
+    "state": {
+      "rating": 4
+    },
+    "expected": false,
+    "id": "B-COND-029",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": false
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "name": "any_group_true",
+    "condition": {
+      "any": [
+        {
+          "attributeName": "rating",
+          "operator": "less",
+          "value": 3
+        },
+        {
+          "attributeName": "feedback",
+          "operator": "is_empty"
+        }
+      ]
+    },
+    "state": {
+      "rating": 4
+    },
+    "expected": true,
+    "id": "B-COND-030",
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    },
+    "scenarioIds": [
+      "B-008"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-001",
+    "condition": null,
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-002",
+    "condition": {},
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-003",
+    "condition": {
+      "all": []
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-004",
+    "condition": {
+      "any": []
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-005",
+    "condition": {
+      "all": [
+        {
+          "attributeName": "x",
+          "operator": "is_empty"
+        }
+      ],
+      "any": []
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-006",
+    "condition": {
+      "attributeName": "x",
+      "operator": "equal",
+      "value": true
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-007",
+    "condition": {
+      "attributeName": "x",
+      "operator": "equal",
+      "value": null
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-008",
+    "condition": {
+      "attributeName": "x",
+      "operator": "contains",
+      "value": "a"
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-BAD-009",
+    "condition": {
+      "all": [
+        {
+          "attributeName": "x",
+          "operator": "is_empty"
+        }
+      ],
+      "attributeName": "x"
+    },
+    "state": {},
+    "expectedOutcome": {
+      "parsed": false,
+      "result": null
+    },
+    "scenarioIds": [
+      "B-007"
+    ]
+  },
+  {
+    "id": "B-COND-040",
+    "scenarioIds": [
+      "B-008"
+    ],
+    "name": "trim_nbsp",
+    "condition": {
+      "attributeName": "x",
+      "operator": "is_empty"
+    },
+    "state": {
+      "x": " "
+    },
+    "expected": true,
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    }
+  },
+  {
+    "id": "B-COND-041",
+    "scenarioIds": [
+      "B-008"
+    ],
+    "name": "trim_bom",
+    "condition": {
+      "attributeName": "x",
+      "operator": "is_empty"
+    },
+    "state": {
+      "x": "﻿"
+    },
+    "expected": true,
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    }
+  },
+  {
+    "id": "B-COND-042",
+    "scenarioIds": [
+      "B-008"
+    ],
+    "name": "trim_next_line",
+    "condition": {
+      "attributeName": "x",
+      "operator": "is_empty"
+    },
+    "state": {
+      "x": ""
+    },
+    "expected": true,
+    "expectedOutcome": {
+      "parsed": true,
+      "result": true
+    }
+  }
+]
