@@ -1,0 +1,577 @@
+{
+  "schemaVersion": 1,
+  "clock": "virtual milliseconds; equal-time signals processed in listed order",
+  "vectors": [
+    {
+      "input": {
+        "preparation": null,
+        "contentId": "c"
+      },
+      "expectedOutcome": {
+        "resultContentId": "c",
+        "handlerCalls": 0
+      },
+      "id": "PREPARATION-001",
+      "scenarioIds": [
+        "D-001"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": 5000,
+        "handlerCompletesAtMillis": 4999,
+        "handlerResult": "content"
+      },
+      "expectedOutcome": {
+        "result": "content",
+        "presentations": 1
+      },
+      "id": "PREPARATION-002",
+      "scenarioIds": [
+        "D-006"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": 0
+      },
+      "expectedOutcome": {
+        "result": "skip",
+        "handlerCalls": 0
+      },
+      "id": "PREPARATION-003",
+      "scenarioIds": [
+        "D-007"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": -1
+      },
+      "expectedOutcome": {
+        "result": "skip",
+        "handlerCalls": 0
+      },
+      "id": "PREPARATION-004",
+      "scenarioIds": [
+        "D-007"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": 3600001
+      },
+      "expectedOutcome": {
+        "result": "skip",
+        "handlerCalls": 0
+      },
+      "id": "PREPARATION-005",
+      "scenarioIds": [
+        "D-007"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": 3600000,
+        "handlerCompletesAtMillis": 0,
+        "handlerResult": "content"
+      },
+      "expectedOutcome": {
+        "result": "content",
+        "handlerCalls": 1
+      },
+      "id": "PREPARATION-006",
+      "scenarioIds": [
+        "D-006"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": 10,
+        "handlerCompletesAtMillis": 30,
+        "handlerResult": "content",
+        "handlerIgnoresCancellation": true
+      },
+      "expectedOutcome": {
+        "resultAtMillis": 10,
+        "result": "skip",
+        "latePresentations": 0,
+        "uncaughtErrors": 0
+      },
+      "id": "PREPARATION-007",
+      "scenarioIds": [
+        "D-008"
+      ]
+    },
+    {
+      "input": {
+        "timeoutMillis": 5000,
+        "events": [
+          {
+            "atMillis": 0,
+            "type": "start",
+            "identityRevision": 1
+          },
+          {
+            "atMillis": 2,
+            "type": "userChange",
+            "identityRevision": 2
+          },
+          {
+            "atMillis": 4,
+            "type": "userChange",
+            "identityRevision": 3
+          },
+          {
+            "atMillis": 5,
+            "type": "handlerComplete"
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "presentations": 0,
+        "impressions": 0,
+        "visibleImpressions": 0
+      },
+      "id": "PREPARATION-008",
+      "scenarioIds": [
+        "D-010"
+      ]
+    },
+    {
+      "input": {
+        "priorityOrderedCampaigns": [
+          "A",
+          "B"
+        ],
+        "handlerResults": {
+          "A": null,
+          "B": "contentB"
+        }
+      },
+      "expectedOutcome": {
+        "preparedOrder": [
+          "A",
+          "B"
+        ],
+        "presentedContentId": "contentB",
+        "impressionContentIds": [
+          "contentB"
+        ]
+      },
+      "id": "PREPARATION-009",
+      "scenarioIds": [
+        "D-004"
+      ]
+    },
+    {
+      "input": {
+        "content": {
+          "contentId": "c",
+          "placeholderId": "p",
+          "deliveryMethod": "bottom_sheet",
+          "contentType": "products",
+          "step": null,
+          "variables": {
+            "unknown": {
+              "keep": true
+            },
+            "elements": []
+          },
+          "items": [
+            {
+              "id": "004",
+              "values": {
+                "title": "Four"
+              }
+            }
+          ],
+          "custom": {
+            "x": 1
+          },
+          "events": [
+            {
+              "type": "custom_action",
+              "urls": [
+                "https://example.test/c"
+              ]
+            }
+          ],
+          "products": {
+            "strategyId": "s",
+            "fallback": false,
+            "name": "N",
+            "pageNumber": 1,
+            "countPages": 2,
+            "slots": [
+              {
+                "slotId": "0",
+                "item": {
+                  "sku": "A"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/A"
+                    ]
+                  }
+                ]
+              },
+              {
+                "slotId": "1",
+                "item": {
+                  "sku": "B"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/B"
+                    ]
+                  }
+                ]
+              },
+              {
+                "slotId": "2",
+                "item": {
+                  "sku": "C"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/C"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "keepSkus": [
+          "A",
+          "C"
+        ]
+      },
+      "expectedOutcome": {
+        "result": {
+          "contentId": "c",
+          "placeholderId": "p",
+          "deliveryMethod": "bottom_sheet",
+          "contentType": "products",
+          "step": null,
+          "variables": {
+            "unknown": {
+              "keep": true
+            },
+            "elements": []
+          },
+          "items": [
+            {
+              "id": "004",
+              "values": {
+                "title": "Four"
+              }
+            }
+          ],
+          "custom": {
+            "x": 1
+          },
+          "events": [
+            {
+              "type": "custom_action",
+              "urls": [
+                "https://example.test/c"
+              ]
+            }
+          ],
+          "products": {
+            "strategyId": "s",
+            "fallback": false,
+            "name": "N",
+            "pageNumber": 1,
+            "countPages": 2,
+            "slots": [
+              {
+                "slotId": "0",
+                "item": {
+                  "sku": "A"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/A"
+                    ]
+                  }
+                ]
+              },
+              {
+                "slotId": "2",
+                "item": {
+                  "sku": "C"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/C"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "originalUnchanged": true
+      },
+      "id": "PREPARATION-010",
+      "scenarioIds": [
+        "D-016"
+      ]
+    },
+    {
+      "input": {
+        "content": {
+          "contentId": "c",
+          "placeholderId": "p",
+          "deliveryMethod": "bottom_sheet",
+          "contentType": "products",
+          "step": null,
+          "variables": {
+            "unknown": {
+              "keep": true
+            },
+            "elements": []
+          },
+          "items": [
+            {
+              "id": "004",
+              "values": {
+                "title": "Four"
+              }
+            }
+          ],
+          "custom": {
+            "x": 1
+          },
+          "events": [
+            {
+              "type": "custom_action",
+              "urls": [
+                "https://example.test/c"
+              ]
+            }
+          ],
+          "products": {
+            "strategyId": "s",
+            "fallback": false,
+            "name": "N",
+            "pageNumber": 1,
+            "countPages": 2,
+            "slots": [
+              {
+                "slotId": "0",
+                "item": {
+                  "sku": "A"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/A"
+                    ]
+                  }
+                ]
+              },
+              {
+                "slotId": "1",
+                "item": {
+                  "sku": "B"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/B"
+                    ]
+                  }
+                ]
+              },
+              {
+                "slotId": "2",
+                "item": {
+                  "sku": "C"
+                },
+                "fallback": false,
+                "strId": 5,
+                "events": [
+                  {
+                    "type": "click",
+                    "urls": [
+                      "https://example.test/C"
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "keepSkus": []
+      },
+      "expectedOutcome": {
+        "result": null
+      },
+      "id": "PREPARATION-011",
+      "scenarioIds": [
+        "D-015"
+      ]
+    },
+    {
+      "id": "PREPARATION-012",
+      "scenarioIds": [
+        "D-021",
+        "B-017"
+      ],
+      "input": {
+        "original": {
+          "contentId": "original",
+          "deliveryMethod": "modal"
+        },
+        "replacement": {
+          "contentId": "replacement",
+          "deliveryMethod": "modal",
+          "variables": {
+            "elements": [
+              {
+                "type": "text-input",
+                "attributeName": "answer"
+              }
+            ]
+          }
+        },
+        "campaignId": "camp",
+        "experienceId": "exp",
+        "operation": "prepare_then_submit_then_dismiss_replacement"
+      },
+      "expectedOutcome": {
+        "gateContentId": "original",
+        "callbackContentId": "replacement",
+        "dismissContentId": "replacement",
+        "formDetected": true,
+        "customPropsMetadata": {
+          "campaignId": "camp",
+          "experienceId": "exp"
+        },
+        "reservationReleased": true
+      }
+    },
+    {
+      "id": "PREPARATION-013",
+      "scenarioIds": [
+        "D-021"
+      ],
+      "input": {
+        "original": {
+          "contentId": "original",
+          "deliveryMethod": "modal"
+        },
+        "replacement": {
+          "contentId": "replacement",
+          "deliveryMethod": "tooltip"
+        }
+      },
+      "expectedOutcome": {
+        "result": "skip",
+        "warnings": 1,
+        "presentations": 0
+      }
+    },
+    {
+      "id": "PREPARATION-014",
+      "scenarioIds": [
+        "D-012"
+      ],
+      "input": {
+        "fetchElapsedMillis": 100,
+        "delayTimeMillis": 200,
+        "handlerElapsedMillis": 15000,
+        "handlerTimeoutMillis": 20000,
+        "staleContentTimeoutMillis": 10000
+      },
+      "expectedOutcome": {
+        "order": [
+          "load",
+          "delay",
+          "freshness_check",
+          "prepare",
+          "attach",
+          "impression"
+        ],
+        "presentations": 1,
+        "freshnessCheckedAfterPreparation": false
+      }
+    },
+    {
+      "id": "PREPARATION-015",
+      "scenarioIds": [
+        "D-021",
+        "E-011"
+      ],
+      "input": {
+        "originalContent": {
+          "contentId": "original",
+          "items": [
+            {
+              "id": "selected",
+              "values": {
+                "title": "Original"
+              }
+            }
+          ]
+        },
+        "replacementContent": {
+          "contentId": "replacement",
+          "items": [
+            {
+              "id": "selected",
+              "values": {
+                "title": "Prepared"
+              }
+            }
+          ]
+        },
+        "originalCampaignStepIds": [
+          "step2"
+        ],
+        "action": {
+          "action": "open_step",
+          "step": 2,
+          "itemId": "selected"
+        }
+      },
+      "expectedOutcome": {
+        "stepTargetSource": "originalCampaign",
+        "selectedItemValues": {
+          "title": "Prepared"
+        },
+        "selectedItemSource": "displayedReplacement"
+      }
+    }
+  ]
+}

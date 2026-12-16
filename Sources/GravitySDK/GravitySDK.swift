@@ -306,7 +306,8 @@ public class GravitySDK {
         set { Self.trackingConfiguration.fetchContent = newValue }
     }
 
-    /// Maximum NoShow request age in seconds; negative values become zero.
+    /// Maximum automatic/NoShow request age in seconds; negative values become zero.
+    /// Automatic campaigns add their own delayTime to the age allowance before showing.
     /// Settings survive initialize(), including values set before initialization.
     public var staleContentTimeout: TimeInterval {
         get { Self.trackingConfiguration.timeout }
@@ -540,6 +541,7 @@ public class GravitySDK {
     ) -> Task<Void, Never>? {
         guard checkInitialized() else { return nil }
 
+        let startedAt = presentationTiming.now()
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: true)
         let target = AutomaticPresentationTarget(viewController)
         return Task {
@@ -561,7 +563,8 @@ public class GravitySDK {
                     request: request,
                     requestUser: requestUser,
                     revision: revision,
-                    identityGeneration: raisedIdentity.generation
+                    identityGeneration: raisedIdentity.generation,
+                    startedAt: startedAt
                 )
             } catch {
                 if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
@@ -592,6 +595,7 @@ public class GravitySDK {
         let queueIdentity = submission.queue.identityLifetime.snapshot()
         let raisedAt = Date()
 
+        let startedAt = presentationTiming.now()
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: false)
         let target = AutomaticPresentationTarget(viewController)
         return Task {
@@ -617,7 +621,8 @@ public class GravitySDK {
                     request: request,
                     requestUser: requestUser,
                     revision: revision,
-                    identityGeneration: raisedIdentity.generation
+                    identityGeneration: raisedIdentity.generation,
+                    startedAt: startedAt
                 )
             } catch {
                 if error is CancellationError || Task.isCancelled || (error as? URLError)?.code == .cancelled { return }
@@ -1074,9 +1079,11 @@ public class GravitySDK {
         request: InAppPresentationGate.Request,
         requestUser: User?,
         revision: UInt64,
-        identityGeneration: UInt64
+        identityGeneration: UInt64,
+        startedAt: TimeInterval
     ) async throws {
-        guard presentationGate.isCurrent(request), !response.campaigns.isEmpty else { return }
+        guard presentationGate.isCurrent(request), !response.campaigns.isEmpty,
+              automaticContentIsFresh(startedAt: startedAt) else { return }
         if let store = visibleImpressionDelivery.store, !(await store.waitUntilLoaded()) {
             try Task.checkCancellation()
             GravityLogger.e(Self.TAG, "WRIMP restore timed out; automatic presentation request ended without a protection decision", sendToBack: false)
@@ -1096,6 +1103,7 @@ public class GravitySDK {
             $0.priority ?? 0 > $1.priority ?? 0
         }
 
+        var startedAt = startedAt
         for campaignId in sortedByPriority {
             guard presentationGate.isCurrent(request) else { return }
             guard let reservation = presentationGate.reserve(campaignId: campaignId.campaignId, request: request) else { continue }
@@ -1131,6 +1139,7 @@ public class GravitySDK {
                 return
             }
 
+            let budgetPausedAt = presentationTiming.now()
             if let duration = campaignDelayNanoseconds(campaignId.delayTime) {
                 let timing = campaignDelayTiming
                 let sum = timing.now().addingReportingOverflow(duration)
@@ -1150,7 +1159,8 @@ public class GravitySDK {
                 }
             }
 
-            guard let targetViewController,
+            guard automaticContentIsFresh(startedAt: startedAt, delayTime: campaignId.delayTime ?? 0),
+                  let targetViewController,
                   await isViewControllerActive(targetViewController) else {
                 return
             }
@@ -1166,10 +1176,24 @@ public class GravitySDK {
             try Task.checkCancellation()
             shown = await prepareAndShowBackendContent(
                 targetViewController, content, campaign, revision: revision,
-                reservation: reservation, contentIds: payload.contents.map { $0.contentId }, pageContext: pageContext
+                reservation: reservation, contentIds: payload.contents.map { $0.contentId }, pageContext: pageContext,
+                // Age is accepted before preparation; identity must remain valid throughout it.
+                isValid: { self.repository.sessionManager.isCurrent(identityGeneration) }
             )
             if shown { return }
+            // Delay and preparation of a rejected candidate do not age the next candidate.
+            let presentationWait = presentationTiming.now() - budgetPausedAt
+            if presentationWait > 0 { startedAt += presentationWait }
         }
+    }
+
+    /// Match the actual nonnegative, saturated wait without overflowing an extended deadline.
+    private func automaticContentIsFresh(startedAt: TimeInterval, delayTime: Int = 0) -> Bool {
+        let elapsed = presentationTiming.now() - startedAt
+        let timeout = staleContentTimeout
+        guard elapsed > timeout else { return true }
+        let delay = TimeInterval(campaignDelayNanoseconds(delayTime) ?? 0) / 1_000_000_000
+        return elapsed - timeout <= delay
     }
 
     @MainActor internal func prepareAndShowBackendContent(
@@ -1202,7 +1226,8 @@ public class GravitySDK {
                   prepared.deliveryMethod != .snackBar || !inAppPresentations.containsOpen else { return false }
             if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return false }
             return presentationGate.present(reservation, contentIds: contentIds + [prepared.contentId]) {
-                self.showBackendContent(viewController, prepared, campaign, impressionSession: impressionSession, item: item,
+                guard isValid() else { return false }
+                return self.showBackendContent(viewController, prepared, campaign, impressionSession: impressionSession, item: item,
                     pageContext: pageContext, formSession: formSession, formOwner: formOwner, bindingContent: content)
             }
         }

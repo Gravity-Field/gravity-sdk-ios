@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Prevent stale automatic content from appearing.
 - Skip malformed response entries while keeping valid content.
 - Add tooltip campaigns attached to a screen element: `GravityAnchorView` and `GravityAnchorSwiftUIView`, plus `fetchAnchorContent`.
 - Tooltips follow the anchor while scrolling, hide with it, and close on a tap, Escape, `autoDismissSeconds` or `dismissInApp`.
