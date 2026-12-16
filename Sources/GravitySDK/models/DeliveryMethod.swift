@@ -1,6 +1,7 @@
 import Foundation
 
 public enum DeliveryMethod: Decodable, Equatable {
+    case tooltip
     case snackBar
     case modal
     case bottomSheet
@@ -20,6 +21,8 @@ public enum DeliveryMethod: Decodable, Equatable {
         switch value.lowercased() {
         case "snackbar", "snack_bar":
             return .snackBar
+        case "tooltip":
+            return .tooltip
         case "modal":
             return .modal
         case "bottomsheet", "bottom-sheet", "bottom_sheet":

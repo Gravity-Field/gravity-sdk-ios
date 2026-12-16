@@ -58,6 +58,31 @@ final class SentryReportRulesWireTests: XCTestCase {
         XCTAssertEqual(sent(reports, server), [])
     }
 
+    func testTooltipImpressionNetworkFailureSendsNoReport() async throws {
+        let fixture = TemporarySDKFixture()
+        let server = try await startServer(fixture)
+        defer { server.stop() }
+        server.setResponseHandler { request in
+            .init(json: [:], disconnect: request.path == "/tooltip-impression")
+        }
+        let logged = expectation(description: "tooltip transport failure settled")
+        let sdk = GravitySDK.instance
+        sdk.logListener = { _, message in
+            if message.contains("Tooltip tracking failed") { logged.fulfill() }
+        }
+        defer { sdk.logListener = nil }
+        let reports = GuardedReports()
+        defer { reports.stop() }
+        let content = CampaignContent(contentId: "tooltip-network", deliveryMethod: .tooltip,
+            contentType: "native", step: nil,
+            variables: Variables(onImpression: ContentActionModel(action: .impression)),
+            events: [Event(type: .impression, urls: [server.url + "/tooltip-impression"])])
+        sdk.tooltipImpression(content, Campaign())
+        await fulfillment(of: [logged], timeout: 5)
+        await settle(reports)
+        XCTAssertEqual(sent(reports, server), [])
+    }
+
     func testVisit500SendsExactlyOneReport() async throws {
         let fixture = TemporarySDKFixture()
         let server = try await startServer(fixture)

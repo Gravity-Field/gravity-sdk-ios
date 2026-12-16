@@ -56,17 +56,25 @@ internal final class InAppPresentation {
 internal final class InAppPresentationRegistry {
     private final class Entry {
         weak var presentation: InAppPresentation?
-        init(_ presentation: InAppPresentation) { self.presentation = presentation }
+        let blocksTooltips: Bool
+        init(_ presentation: InAppPresentation, blocksTooltips: Bool) {
+            self.presentation = presentation
+            self.blocksTooltips = blocksTooltips
+        }
     }
     private var entries: [String: Entry] = [:]
 
-    func register(_ presentation: InAppPresentation, contentId: String) {
+    func register(_ presentation: InAppPresentation, contentId: String, blocksTooltips: Bool = false) {
         entries = entries.filter { $0.value.presentation != nil }
-        entries[contentId] = Entry(presentation)
+        entries[contentId] = Entry(presentation, blocksTooltips: blocksTooltips)
     }
 
     /// Any SDK in-app, including a snackbar, is still open.
     var containsOpen: Bool { entries.values.contains { $0.presentation?.isOpen == true } }
+
+    var blocksTooltips: Bool {
+        entries.values.contains { $0.blocksTooltips && $0.presentation?.isOpen == true }
+    }
 
     func remove(_ presentation: InAppPresentation?, contentId: String) {
         if entries[contentId]?.presentation === presentation { entries.removeValue(forKey: contentId) }

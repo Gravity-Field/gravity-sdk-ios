@@ -1,0 +1,1884 @@
+{
+  "schemaVersion": 2,
+  "feature": "tooltipGeometry",
+  "units": "logical units; tooltipSize is already remeasured OUTER size; body maxWidth excludes arrow extension=max(0,height-1)",
+  "contract": "C-009..C-015: preferredMeasuredSize selects side before constrained remeasurement; tooltipSize places already-remeasured result; safeArea.bottom may include keyboard",
+  "comparisonTolerance": 0.5,
+  "vectors": [
+    {
+      "id": "C-G001",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 100.0,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G002",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 720,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "top",
+        "rect": {
+          "x": 100.0,
+          "y": 612,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "bottom",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 100
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G003",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 30,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "top",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 100.0,
+          "y": 78,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G004",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 5,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 0,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 25.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G005",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 360,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 200,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 176,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G006",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 172,
+          "height": 140
+        },
+        "positioning": {
+          "direction": "left",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "left",
+        "rect": {
+          "x": 0,
+          "y": 250.0,
+          "width": 172,
+          "height": 140
+        },
+        "arrow": {
+          "direction": "right",
+          "tipInTooltip": {
+            "x": 172,
+            "y": 70.0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G007",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 172,
+          "height": 140
+        },
+        "positioning": {
+          "direction": "right",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "right",
+        "rect": {
+          "x": 228,
+          "y": 250.0,
+          "width": 172,
+          "height": 140
+        },
+        "arrow": {
+          "direction": "left",
+          "tipInTooltip": {
+            "x": 0,
+            "y": 70.0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G008",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "start",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "start",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 180,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 24,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G009",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "end",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "end",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 20,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 176,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G010",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 5,
+          "y": 20,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 12,
+          "top": 44,
+          "right": 12,
+          "bottom": 34
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 12,
+          "y": 68,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 24,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G011",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 650,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 34
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 200
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 200
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "top",
+        "rect": {
+          "x": 100.0,
+          "y": 442,
+          "width": 200,
+          "height": 200
+        },
+        "arrow": {
+          "direction": "bottom",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 200
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G012",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 720,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 32
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": false
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 100.0,
+          "y": 768,
+          "width": 200,
+          "height": 32
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G013",
+      "scenarioIds": [
+        "C-012"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 790,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": false
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": false,
+        "reason": "no_main_axis_space",
+        "impressions": 0,
+        "visibleImpressions": 0
+      }
+    },
+    {
+      "id": "C-G014",
+      "scenarioIds": [
+        "C-011"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 0,
+          "y": 810,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": false,
+        "reason": "anchor_not_visible",
+        "impressions": 0,
+        "visibleImpressions": 0
+      }
+    },
+    {
+      "id": "C-G015",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": -20,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 0,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 24,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G016",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 20,
+          "top": 0,
+          "right": 20,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 360,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 600,
+        "preferredMeasuredSize": {
+          "width": 600,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 20,
+          "y": 348,
+          "width": 360,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 180.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G017",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 40,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 40,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 180.0,
+          "y": 348,
+          "width": 40,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 20.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G018",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 300,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "right",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "left",
+        "rect": {
+          "x": 92,
+          "y": 270.0,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "right",
+          "tipInTooltip": {
+            "x": 200,
+            "y": 50.0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G019",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 800,
+          "height": 400
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "top",
+        "rect": {
+          "x": 100.0,
+          "y": 192,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "bottom",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 100
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G020",
+      "scenarioIds": [
+        "C-010",
+        "C-011",
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 350,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 400
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 300
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 300
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "top",
+        "rect": {
+          "x": 100.0,
+          "y": 42,
+          "width": 200,
+          "height": 300
+        },
+        "arrow": {
+          "direction": "bottom",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 300
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G021",
+      "scenarioIds": [
+        "C-011"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": false,
+        "reason": "anchor_not_visible",
+        "impressions": 0,
+        "visibleImpressions": 0
+      }
+    },
+    {
+      "id": "C-G022",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 140,
+          "y": 300,
+          "width": 100,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "start",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 140,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 50.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G023",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 170,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 300
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 162
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 240
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "top",
+        "rect": {
+          "x": 100.0,
+          "y": 0,
+          "width": 200,
+          "height": 162
+        },
+        "arrow": {
+          "direction": "bottom",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 162
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G024",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 420,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 300
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "top",
+        "rect": {
+          "x": 100.0,
+          "y": 312,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "bottom",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 100
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G025",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 140,
+          "y": 300,
+          "width": 100,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 100
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "start",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        },
+        "layoutDirection": "rtl"
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 140,
+          "y": 348,
+          "width": 200,
+          "height": 100
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 50.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G026",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 722,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 30
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": false
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": false,
+        "reason": "body_main_axis_below_24",
+        "impressions": 0,
+        "visibleImpressions": 0
+      }
+    },
+    {
+      "id": "C-G027",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 180,
+          "y": 721,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 31
+        },
+        "positioning": {
+          "direction": "bottom",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": false
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 100
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "bottom",
+        "rect": {
+          "x": 100.0,
+          "y": 769,
+          "width": 200,
+          "height": 31
+        },
+        "arrow": {
+          "direction": "top",
+          "tipInTooltip": {
+            "x": 100.0,
+            "y": 0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    },
+    {
+      "id": "C-G028",
+      "scenarioIds": [
+        "C-012",
+        "C-013",
+        "C-014"
+      ],
+      "input": {
+        "anchorRect": {
+          "x": 300,
+          "y": 100,
+          "width": 40,
+          "height": 40
+        },
+        "screen": {
+          "width": 400,
+          "height": 300
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "tooltipSize": {
+          "width": 200,
+          "height": 300
+        },
+        "positioning": {
+          "direction": "left",
+          "alignment": "center",
+          "offset": 8,
+          "allowFlip": true
+        },
+        "arrow": {
+          "alignment": "center",
+          "width": 16,
+          "height": 8,
+          "cornerRadius": 8
+        },
+        "maxWidth": 280,
+        "preferredMeasuredSize": {
+          "width": 200,
+          "height": 600
+        }
+      },
+      "expectedOutcome": {
+        "shown": true,
+        "direction": "left",
+        "rect": {
+          "x": 92,
+          "y": 0,
+          "width": 200,
+          "height": 300
+        },
+        "arrow": {
+          "direction": "right",
+          "tipInTooltip": {
+            "x": 200,
+            "y": 120.0
+          },
+          "baseWidth": 16,
+          "height": 8
+        },
+        "impressions": 1,
+        "visibleImpressions": 1
+      }
+    }
+  ]
+}

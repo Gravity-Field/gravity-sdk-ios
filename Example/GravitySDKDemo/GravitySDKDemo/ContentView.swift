@@ -12,6 +12,9 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
+                NavigationLink("Tooltip & anchors") {
+                    TooltipAnchorsDemoView()
+                }
                 
                 NavigationLink("Server user identity") {
                     UserIdentityExampleView()

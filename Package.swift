@@ -5,6 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "GravitySDK",
+    defaultLocalization: "en",
     platforms: [
     	.iOS(.v14)
     ],
@@ -18,7 +19,7 @@ let package = Package(
         // Targets are the basic building blocks of a package, defining a module or a test suite.
         // Targets can depend on other targets in this package and products from dependencies.
         .target(
-            name: "GravitySDK"),
+            name: "GravitySDK", resources: [.process("Resources")]),
         .target(name: "NetworkTestGuard", path: "Tests/NetworkTestGuard", publicHeadersPath: "include"),
         .testTarget(
             name: "GravitySDKTests",

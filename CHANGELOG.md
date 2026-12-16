@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add tooltip campaigns attached to a screen element: `GravityAnchorView` and `GravityAnchorSwiftUIView`, plus `fetchAnchorContent`.
+- Tooltips follow the anchor while scrolling, hide with it, and close on a tap, Escape, `autoDismissSeconds` or `dismissInApp`.
+- `lockPresentation` also applies to tooltips.
+- Add public enum case `DeliveryMethod.tooltip`; exhaustive switches in host apps must handle the new case.
 - Compatible pending content requests are combined into one /choose request and deduplicated; each caller still gets its own result.
 - Content requests already sent keep their user and session across a repeated initialize or identity change.
 - Added in-app forms with text inputs, option selectors, conditional visibility, validation and queued submission events.

@@ -22,6 +22,33 @@ public class GravitySDK {
     private let inAppPresentations = InAppPresentationRegistry()
     private let formOpenings = FormOpeningRegistry()
     private let formEventSchedule: (@escaping () async -> Void) -> Void
+    private var tooltip: GravityTooltipPresentation?
+    private var activeTooltipScope: TooltipPresentationScope?
+    @MainActor private final class PendingTooltip {
+        let content: CampaignContent
+        let campaign: Campaign
+        let pageContext: PageContext
+        let generation: UInt64
+        let binding: TooltipPendingAnchor
+        let reservation: InAppPresentationGate.Reservation
+        let contentIds: [String]
+        var preparationCompleted = false
+        var prepared: CampaignContent?
+        init(content: CampaignContent, campaign: Campaign, pageContext: PageContext, generation: UInt64,
+             binding: TooltipPendingAnchor, reservation: InAppPresentationGate.Reservation, contentIds: [String]) {
+            self.content = content; self.campaign = campaign; self.pageContext = pageContext; self.generation = generation
+            self.binding = binding; self.reservation = reservation; self.contentIds = contentIds
+        }
+    }
+    private var pendingTooltips: [PendingTooltip] = []
+    private var pendingTooltipAnchors: [UUID: TooltipPendingAnchor] = [:]
+    private var drainingTooltips = false
+    internal let tooltipKeyboardState = TooltipKeyboardState.shared
+    @MainActor internal var tooltipEnvironment: TooltipEnvironment?
+    @MainActor internal var currentPresentationRevision: UInt64 { presentationRevision.current }
+    @MainActor internal var currentTooltip: GravityTooltipPresentation? { tooltip }
+    @MainActor internal var queuedTooltipContents: [String] { pendingTooltips.map { $0.content.contentId } }
+    @MainActor internal var pendingTooltipBudget: TimeInterval? { pendingTooltipAnchors.values.first?.remainingBudget }
     internal var campaignDelayTiming = CampaignDelayTiming()
     private let offlineEventQueueLock = NSLock()
     private var _offlineEventQueue: OfflineEventQueue?
@@ -197,12 +224,14 @@ public class GravitySDK {
             previous?.repository.invalidateChooseInstance(nextInstanceID: next.chooseInstanceID)
             previous?.repository.sessionManager.invalidateInstance()
             previous?.formOpenings.invalidateForms()
+            previous?.invalidateTooltip()
         }
         if previous?.repository !== next.repository { next.repository.invalidateChooseInstance(nextInstanceID: next.chooseInstanceID) }
         _instance = next
         // A concurrent setOptions now either targets next or is visible in this snapshot.
         let config = SdkConfiguration.shared.snapshot
         _ = nextEventQueue.routeChanged(config.proxyUrl)
+        GravityAnchorRegistry.identityChanged()
         let predecessor = deliveryTransition
         deliveryTransition = Task {
             // Serialize rapid A → B → C reinitializations, even before B has started.
@@ -319,6 +348,7 @@ public class GravitySDK {
         }
     }
     private var presentationLockListener: ((Bool) -> Void)?
+    internal var presentationIsLocked: Bool { isPresentationLocked }
 
     private let repository: GravityRepository
     private let contentEventService = ContentEventService.instance
@@ -360,10 +390,13 @@ public class GravitySDK {
                 presentationGate.reset()
                 presentationRevision.invalidate()
                 repository.sessionManager.invalidate()
+                invalidateTooltip(identityChange: true)
                 repository.invalidatePendingPresentations()
                 formOpenings.invalidateForms()
             }
+            let changed = _user?.custom != userId || _user?.ses != sessionId
             _user = User(custom: userId, ses: sessionId)
+            if changed { GravityAnchorRegistry.identityChanged() }
         }
     }
 
@@ -395,7 +428,7 @@ public class GravitySDK {
                 _user = nil
                 presentationGate.reset()
                 presentationRevision.invalidate()
-                defer { formOpenings.invalidateForms() }
+                defer { formOpenings.invalidateForms(); invalidateTooltip(identityChange: true); GravityAnchorRegistry.identityChanged() }
                 try repository.sessionManager.resetUser()
             }
         }
@@ -420,7 +453,7 @@ public class GravitySDK {
                 _user = nil
                 presentationGate.reset()
                 presentationRevision.invalidate()
-                defer { formOpenings.invalidateForms() }
+                defer { formOpenings.invalidateForms(); invalidateTooltip(identityChange: true); GravityAnchorRegistry.identityChanged() }
                 try repository.sessionManager.restoreUserId(restored)
             }
         }
@@ -471,6 +504,7 @@ public class GravitySDK {
             "Presentation unlock called, presentation is now unlocked"
         )
         notifyPresentationLockListener(false)
+        GravityAnchorRegistry.presentationUnlocked()
     }
 
     private func notifyPresentationLockListener(_ isLocked: Bool) {
@@ -695,6 +729,268 @@ public class GravitySDK {
         return nil
     }
 
+    /// Fetches content for a host-owned anchor without changing the tracked screen.
+    /// Completion means presentation was scheduled or rejected, never tooltip dismissal.
+    @MainActor public func fetchAnchorContent(selector: String, pageContext: PageContext? = nil,
+                                              viewController: UIViewController) async {
+        await fetchAnchorContent(selector: selector, pageContext: pageContext, host: WeakAnchorHost(viewController))
+    }
+
+    @MainActor internal func fetchAnchorContent(selector: String, pageContext: PageContext? = nil,
+                                                host: WeakAnchorHost, requestingAnchor: GravityAnchorRegistration? = nil) async {
+        guard checkInitialized(), Self.instance === self, !Task.isCancelled, host.isCurrent else { return }
+        let registration = requestingAnchor ?? GravityAnchorRegistry.registeredAnchor(selector: selector)
+        guard registration?.canStartRequest != false else { return }
+        if GravityAnchorRegistry.selectorBusy(selector, except: registration) { registration?.markCandidateOnlyIfFresh(); return }
+        if isPresentationLocked { registration?.deferUntilUnlock(pageContext: pageContext); return }
+        registration?.beginFetch()
+        defer {
+            registration?.endFetch()
+            if Self.instance !== self { registration?.identityChanged() }
+        }
+        func relevant() -> Bool {
+            guard Self.instance === self, !Task.isCancelled else { return false }
+            return true
+        }
+        anchorFetch: while relevant() {
+            let requesterCurrent = registration.map { GravityAnchorRegistry.shared.isCurrent($0) } ?? host.isCurrent
+            guard requesterCurrent || GravityAnchorRegistry.deliveryRegistration(selector: selector, requester: registration) != nil else { return }
+            let (requestUser, generation) = identitySnapshot()
+            let context = pageContext ?? PageContext(type: .other, data: [], location: "")
+            let config = SdkConfiguration.shared.snapshot
+            let response = await repository.chooseBySelector(selector: selector, options: config.options,
+                contentSettings: config.contentSettings, customerUser: requestUser, pageContext: context,
+                identityGeneration: generation, presentation: true, configuration: repository.configuration(for: self))
+            guard relevant() else { return }
+            if isPresentationLocked {
+                registration?.deferUntilUnlock(pageContext: context)
+                return
+            }
+            // Invalidated pending waiters return nil as well as stale successful responses.
+            // Both must refetch under the newest identity without reporting an old error.
+            if !repository.sessionManager.isCurrent(generation) { continue }
+            guard let campaign = response?.data.first,
+                  let payload = campaign.payload.first,
+                  let content = payload.contents.first(where: { $0.step == nil }),
+                  let elements = content.variables?.elements, !elements.isEmpty else { return }
+            if content.deliveryMethod != .tooltip && !host.isCurrent { return }
+            guard ![.inline, .unknown].contains(content.deliveryMethod) else { return }
+            let protectionLoaded = await visibleImpressionDelivery.store?.waitUntilLoaded() ?? true
+            guard relevant() else { return }
+            if !repository.sessionManager.isCurrent(generation) { continue }
+            guard protectionLoaded else { return }
+            let request = presentationGate.passiveRequest()
+            guard let reservation = presentationGate.reserve(campaignId: payload.campaignId, request: request, hostOwned: true) else { return }
+            var shown = false
+            var waitingAnchor: TooltipPendingAnchor?
+            defer {
+                if !shown { presentationGate.cancel(reservation) }
+                if !shown, let waitingAnchor { waitingAnchor.release(); pendingTooltipAnchors.removeValue(forKey: waitingAnchor.id) }
+            }
+            if content.deliveryMethod == .tooltip {
+                let binding = TooltipPendingAnchor(selector: selector, requester: registration,
+                    valid: { [weak self] in
+                        guard let self else { return false }
+                        return Self.instance === self && self.repository.sessionManager.isCurrent(generation)
+                    }, now: presentationTiming.now, sleep: presentationTiming.sleep,
+                    expired: { [weak self, weak registration] id in
+                        guard let self else { return }
+                        registration?.ended(silently: true)
+                        self.presentationGate.cancel(reservation)
+                        self.pendingTooltips.removeAll { $0.binding.id == id }
+                        self.pendingTooltipAnchors.removeValue(forKey: id)
+                        self.drainTooltips()
+                    })
+                waitingAnchor = binding; pendingTooltipAnchors[binding.id] = binding; binding.start()
+                let entry = PendingTooltip(content: content, campaign: campaign, pageContext: context, generation: generation,
+                    binding: binding, reservation: reservation, contentIds: payload.contents.map(\.contentId))
+                shown = await attachTooltip(entry)
+            } else {
+                let preparedResult = await Self.resolvedContent(content, campaign, preparation: inAppPreparation)
+                guard relevant() else { return }
+                if !repository.sessionManager.isCurrent(generation) { continue }
+                guard let prepared = preparedResult else { return }
+                if isPresentationLocked { registration?.deferUntilUnlock(pageContext: context); return }
+                guard prepared.deliveryMethod == content.deliveryMethod else {
+                    GravityLogger.i(prefix: "Preparation", "Warning: deliveryMethod changed; skipping anchored content")
+                    return
+                }
+                guard host.isCurrent, let controller = host.viewController else { return }
+                if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return }
+                shown = presentationGate.present(reservation, contentIds: payload.contents.map(\.contentId) + [prepared.contentId]) {
+                    self.showBackendContent(controller, prepared, campaign)
+                }
+            }
+            if !shown && !repository.sessionManager.isCurrent(generation) { continue }
+            return
+        }
+    }
+
+    @MainActor private func queueTooltip(_ entry: PendingTooltip) -> Bool {
+        entry.binding.setQueued(true)
+        guard entry.binding.isValid else { return false }
+        pendingTooltips.append(entry)
+        return true
+    }
+
+    @MainActor private func attachTooltip(_ entry: PendingTooltip, fromQueue: Bool = false) async -> Bool {
+        if !fromQueue && tooltip == nil && (drainingTooltips || activeTooltipScope?.hasOwners == true) { return queueTooltip(entry) }
+        if let current = tooltip, current.presentation.isOpen, current.selector != entry.binding.selector { return queueTooltip(entry) }
+        entry.binding.setQueued(false)
+        while entry.binding.isValid, !Task.isCancelled {
+            guard !isPresentationLocked, !inAppPresentations.blocksTooltips else {
+                if isPresentationLocked { entry.binding.eligible?.deferUntilUnlock(pageContext: entry.pageContext) }
+                return false
+            }
+            guard let anchor = await entry.binding.wait() else { return false }
+            guard entry.binding.isValid, !Task.isCancelled else { return false }
+            guard entry.binding.eligible?.id == anchor.id else { continue }
+            if let current = tooltip, current.presentation.isOpen, current.anchorID != anchor.id { return queueTooltip(entry) }
+            if !entry.preparationCompleted {
+                entry.preparationCompleted = true
+                entry.prepared = await Self.resolvedContent(entry.content, entry.campaign, preparation: inAppPreparation)
+            }
+            guard entry.binding.isValid, !Task.isCancelled else { return false }
+            if isPresentationLocked { anchor.deferUntilUnlock(pageContext: entry.pageContext); return false }
+            guard let content = entry.prepared else { return false }
+            guard content.deliveryMethod == .tooltip else {
+                GravityLogger.i(prefix: "Preparation", "Warning: deliveryMethod changed; skipping anchored content")
+                return false
+            }
+            guard content.variables?.elements?.contains(where: { element in
+                switch element.type {
+                case .text: return !(element.text ?? "").isEmpty
+                case .image: return !(element.src ?? "").isEmpty
+                case .button, .webview: return true
+                case .productsContainer: return content.products?.slots?.isEmpty == false
+                case .itemsContainer:
+                    return element.itemCard != nil && content.items != nil && (content.items?.isEmpty == false ||
+                        (element.style.size?.height ?? 0) > 0 || (element.style.rowSpacing ?? 0) > 0)
+                default: return false
+                }
+            }) == true else { return false }
+            guard entry.binding.eligible?.id == anchor.id else { continue }
+            guard let host = anchor.controller else { continue }
+            let generation = entry.generation
+            let candidate = GravityTooltipPresentation(sdk: self, host: host, anchor: anchor,
+                content: content, campaign: entry.campaign, pageContext: entry.pageContext,
+                valid: { [weak self] in
+                    guard let self else { return false }
+                    return Self.instance === self && self.repository.sessionManager.isCurrent(generation)
+                }, now: presentationTiming.now, didRemove: { [weak self] removed in
+                    guard let self, self.tooltip === removed else { return }
+                    self.tooltip = nil; self.drainTooltips()
+                })
+            let stable = await candidate.waitUntilStable()
+            guard entry.binding.isValid, !Task.isCancelled else { return false }
+            if isPresentationLocked { anchor.deferUntilUnlock(pageContext: entry.pageContext); return false }
+            guard !inAppPresentations.blocksTooltips else { return false }
+            guard stable, candidate.isUsable, entry.binding.eligible?.id == anchor.id else { candidate.invalidate(); continue }
+            guard candidate.measure() else { anchor.ended(silently: true); candidate.invalidate(); return false }
+            if !fromQueue && tooltip == nil && (drainingTooltips || activeTooltipScope?.hasOwners == true) { return queueTooltip(entry) }
+            if let current = tooltip, current.presentation.isOpen, current.anchorID != anchor.id { return queueTooltip(entry) }
+            let attached = presentationGate.present(entry.reservation, contentIds: entry.contentIds + [content.contentId]) {
+                // Check every side-effect-free attachment condition before
+                // closing the old presentation. A host close callback can still
+                // deliberately tear down this host/identity; that cancels the
+                // replacement rather than resurrecting the obsolete tooltip.
+                guard candidate.canAttach(measured: true) else { candidate.invalidate(); return false }
+                let previous = self.tooltip
+                candidate.takeAnchorOwnership(from: previous)
+                previous?.close()
+                self.tooltip = candidate
+                guard candidate.attach(measured: true) else {
+                    candidate.invalidate()
+                    if self.tooltip === candidate {
+                        self.tooltip = nil
+                        self.drainTooltips()
+                    }
+                    return false
+                }
+                return true
+            }
+            if attached { entry.binding.release(); pendingTooltipAnchors.removeValue(forKey: entry.binding.id) }
+            return attached
+        }
+        return false
+    }
+
+    @MainActor private func drainTooltips() {
+        guard !drainingTooltips, tooltip == nil, activeTooltipScope?.hasOwners != true,
+              !inAppPresentations.blocksTooltips else { return }
+        drainingTooltips = true
+        Task { @MainActor in
+            defer { drainingTooltips = false }
+            while tooltip == nil, !inAppPresentations.blocksTooltips, !pendingTooltips.isEmpty {
+                let next = pendingTooltips.removeFirst()
+                if !(await attachTooltip(next, fromQueue: true)) {
+                    presentationGate.cancel(next.reservation)
+                    next.binding.release(); pendingTooltipAnchors.removeValue(forKey: next.binding.id)
+                }
+            }
+        }
+    }
+
+    private func invalidateTooltip(identityChange: Bool = false) {
+        let remove: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            for pending in self.pendingTooltips { self.presentationGate.cancel(pending.reservation) }
+            self.pendingTooltips.removeAll()
+            for pending in Array(self.pendingTooltipAnchors.values) { pending.cancel() }
+            self.pendingTooltipAnchors.removeAll()
+            if identityChange { self.tooltip?.invalidateForIdentityChange() }
+            else { self.tooltip?.invalidate() }
+        }
+        if Thread.isMainThread { MainActor.assumeIsolated { remove() } }
+        else { DispatchQueue.main.async { remove() } }
+    }
+
+    @MainActor internal func registerTooltip(_ content: CampaignContent, _ campaign: Campaign,
+        impression: ModalImpressionSession, shouldTrack: @escaping () -> Bool,
+        performDismiss: @escaping (@escaping (Bool) -> Void) -> Void) -> InAppPresentation {
+        weak var registered: InAppPresentation?
+        let presentation = InAppPresentation(willClose: { impression.explicitClose() }, performDismiss: performDismiss) { [weak self] success in
+            guard let self else { return }
+            self.inAppPresentations.remove(registered, contentId: content.contentId)
+            if success && shouldTrack() { self.tooltipClosed(content, campaign) }
+        }
+        registered = presentation
+        return presentation
+    }
+
+    @MainActor internal func tooltipAttached(_ presentation: InAppPresentation, content: CampaignContent, scope: TooltipPresentationScope?) {
+        activeTooltipScope = scope
+        inAppPresentations.register(presentation, contentId: content.contentId)
+    }
+
+    // Tracking URLs are already bound to the response identity. Capture the SDK's
+    // transport credentials before scheduling so reinitialization cannot retarget them.
+    private func tooltipTrack(_ action: ContentActionModel?, _ content: CampaignContent) {
+        guard let action else { return }
+        if case .unknown = action.action { return }
+        guard
+              let event = content.events?.first(where: { $0.type == action.action }) else { return }
+        let urls = event.urls, apiKey = self.apiKey, repository = self.repository
+        Task { do { try await repository.trackEngagementEvent(urls: urls, apiKey: apiKey) }
+            catch {
+                guard !ReportPolicy.isCancellation(error) else { return }
+                GravityLogger.e(Self.TAG, "Tooltip tracking failed", error)
+            } }
+    }
+    internal func tooltipImpression(_ content: CampaignContent, _ campaign: Campaign) {
+        // UI impressions are re-entrant: the candidate is already the current
+        // tooltip so an identity change removes it synchronously. Non-UI callers
+        // (including diagnostics) retain normal main-thread callback dispatch.
+        let event = ContentImpressionEvent(content: content, campaign: campaign)
+        if Thread.isMainThread { gravityEventCallback?(event) }
+        else { callbackTrackingEvent(event) }
+        tooltipTrack(content.variables?.onImpression, content)
+    }
+    @MainActor private func tooltipClosed(_ content: CampaignContent, _ campaign: Campaign) {
+        gravityEventCallback?(ContentCloseEvent(content: content, campaign: campaign))
+        tooltipTrack(content.variables?.onClose, content)
+    }
+
     /// - Parameter rules: Recommendation rules for this request, for example the
     ///   catalog filters the user applied. `nil` sends no rules.
     public func getContentBySelector(
@@ -879,7 +1175,7 @@ public class GravitySDK {
         }
     }
 
-    @MainActor private func prepareAndShowBackendContent(
+    @MainActor internal func prepareAndShowBackendContent(
         _ viewController: UIViewController,
         _ content: CampaignContent,
         _ campaign: Campaign,
@@ -907,6 +1203,7 @@ public class GravitySDK {
             // screen, and a snackbar also waits for any SDK in-app, including a snackbar.
             guard !viewController.isBeingPresented, viewController.presentedViewController == nil,
                   prepared.deliveryMethod != .snackBar || !inAppPresentations.containsOpen else { return false }
+            if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return false }
             return presentationGate.present(reservation, contentIds: contentIds + [prepared.contentId]) {
                 self.showBackendContent(viewController, prepared, campaign, impressionSession: impressionSession, item: item,
                     pageContext: pageContext, formSession: formSession, formOwner: formOwner, bindingContent: content)
@@ -1006,6 +1303,7 @@ public class GravitySDK {
         performDismiss: @escaping (@escaping (Bool) -> Void) -> Void
     ) -> InAppPresentation {
         weak var registered: InAppPresentation?
+        let attachment = impressionSession?.tooltipScope.map(TooltipPresentationAttachment.init)
         let presentation = InAppPresentation(canDismiss: canDismiss, willClose: {
             // explicitClose cannot confirm an unobserved frame and is once-only.
             // Identity-invalid sessions reject confirmation inside the session.
@@ -1014,10 +1312,12 @@ public class GravitySDK {
         }, performDismiss: performDismiss) { [weak self] success in
             guard let self = self else { return }
             self.inAppPresentations.remove(registered, contentId: content.contentId)
+            if success { attachment?.finish() }
             if let opening = formOpening {
                 if success { self.finishFormOpeningRemoval(opening, shouldTrack: shouldTrackClose()) }
             } else if success && shouldTrackClose() { self.contentEventService.sendContentClosed(content, campaign) }
             else { self.presentationGate.closed(contentId: content.contentId) }
+            self.drainTooltips()
         }
         registered = presentation
         formOpening?.onExternalDismiss = { [weak self, weak formOpening] in
@@ -1025,7 +1325,8 @@ public class GravitySDK {
             self.finishFormOpeningRemoval(opening, shouldTrack: shouldTrackClose())
             opening.presentation?.close()
         }
-        inAppPresentations.register(presentation, contentId: content.contentId)
+        let blocksTooltips = [DeliveryMethod.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod)
+        inAppPresentations.register(presentation, contentId: content.contentId, blocksTooltips: blocksTooltips)
         return presentation
     }
 
@@ -1171,7 +1472,7 @@ public class GravitySDK {
             guard let template = content.templateSystemName, template != .unknown,
                   content.variables?.frameUI != nil, viewController.viewIfLoaded?.window != nil else { return false }
             showSnackbar(content, campaign, viewController, impressionSession: opening, formOpening: form)
-        case .inline, .unknown: return false
+        case .tooltip, .inline, .unknown: return false
         }
         if hostForms, let form, (containsForms || form.session.hasFormElements),
            form.controller?.presentingViewController == nil { return false }
@@ -1184,18 +1485,24 @@ public class GravitySDK {
     ) -> ModalImpressionSession {
         let identityGeneration = presentationGate.scoped { repository.sessionManager.generation }
         let openingId = UUID()
+        let scope = content.deliveryMethod == .tooltip ? TooltipPresentationScope(gate: presentationGate, contentId: content.contentId,
+            valid: { [weak self] in
+                guard let self else { return false }
+                return GravitySDK.instance === self && self.repository.sessionManager.isCurrent(identityGeneration)
+            }, finished: { [weak self] in Task { @MainActor in self?.drainTooltips() } }) : nil
         return ModalImpressionSession(confirm: { [self] in
             presentationGate.scoped {
                 guard repository.sessionManager.isCurrent(identityGeneration) else { return false }
                 return contentEventService.sendModalVisibleImpression(content, campaign, sdk: self,
-                    openingId: openingId, scope: impressionScope)
+                    openingId: openingId, scope: impressionScope,
+                    trackingApiKey: content.deliveryMethod == .tooltip ? apiKey : nil)
             }
         }, release: { [weak self] in self?.presentationGate.closed(contentId: content.contentId) }, valid: { [weak self] in
             guard let self else { return false }
             return self.presentationGate.scoped {
                 self.repository.sessionManager.isCurrent(identityGeneration)
             }
-        })
+        }, tooltipScope: scope)
     }
 
     @MainActor private func showFullScreen(
@@ -1571,6 +1878,7 @@ public class GravitySDK {
         dismissForStep: ((@escaping (Bool) -> Void) -> Void)? = nil,
         formOpening: FormOpening? = nil,
         pageContext: PageContext? = nil,
+        trackingApiKey: String? = nil,
         dismissCallback: (() -> Void)? = nil
     ) {
         let stepDismiss = dismissForStep ?? formOpening?.dismissForStep
@@ -1598,12 +1906,14 @@ public class GravitySDK {
             transition = formOpening.session.beginTransition(owner: formOpening.id)
             if transition != nil { impressionSession?.beginTransfer() }
         } else { transition = nil }
+        let tooltipTransition = action == .openStep && content.deliveryMethod == .tooltip
+        if tooltipTransition { impressionSession?.beginTransfer() }
         let closeOnClick = onClickModel.closeOnClick
 
         let tracksCloseOnDismiss = closeTrackedOnDismiss || formOpening?.session.hasFormElements == true || (dismissCallback != nil
             && [.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod))
         if !(tracksCloseOnDismiss && action == .close && content.variables?.onClose?.action == .close) {
-            trackEngagementEvent(action, content.events)
+            trackEngagementEvent(action, content.events, apiKey: trackingApiKey)
         }
 
         if action != .close && closeOnClick && !(action == .openStep && stepDismiss != nil) {
@@ -1690,6 +2000,7 @@ public class GravitySDK {
                     where: { $0.step == nextStep }
                 )
             else {
+                if tooltipTransition { impressionSession?.endTransfer() }
                 if closeOnClick, stepDismiss != nil { dismissCallback?() }
                 if let transition {
                     _ = formOpening?.session.completeTransition(transition, destination: nil)
@@ -1707,6 +2018,7 @@ public class GravitySDK {
             }
 
             if isPresentationLocked {
+                if tooltipTransition { impressionSession?.endTransfer() }
                 if closeOnClick, stepDismiss != nil { dismissCallback?() }
                 if let transition {
                     _ = formOpening?.session.completeTransition(transition, destination: nil)
@@ -1722,6 +2034,7 @@ public class GravitySDK {
 
             let revision = presentationRevision.current
             Task { @MainActor in
+                defer { if tooltipTransition { impressionSession?.endTransfer() } }
                 let destination = UUID()
                 var shown = false
                 defer {
@@ -1775,14 +2088,15 @@ public class GravitySDK {
         }
     }
 
-    private func trackEngagementEvent(_ action: Action, _ events: [Event]?) {
+    private func trackEngagementEvent(_ action: Action, _ events: [Event]?, apiKey: String? = nil) {
         guard let event = events?.first(where: { $0.type == action }) else {
             return
         }
 
         Task {
             do {
-                try await repository.trackEngagementEvent(urls: event.urls)
+                if let apiKey { try await repository.trackEngagementEvent(urls: event.urls, apiKey: apiKey) }
+                else { try await repository.trackEngagementEvent(urls: event.urls) }
             } catch {}
         }
     }
@@ -1998,5 +2312,34 @@ extension GravitySDK {
             GravityLogger.i(prefix: "Form", "Warning: form step destination rejected after source removal")
         }
         _ = session.completeTransition(transition, destination: transferred ? destination : nil)
+    }
+}
+
+/// Keeps asynchronous anchor work from extending the host controller's lifetime.
+@MainActor internal final class WeakAnchorHost {
+    weak var viewController: UIViewController?
+    private weak var screenController: UIViewController?
+    init(_ viewController: UIViewController) {
+        self.viewController = viewController
+        self.screenController = Self.selectedScreen(viewController)
+    }
+    private static func selectedScreen(_ controller: UIViewController) -> UIViewController {
+        if let nav = controller as? UINavigationController, let visible = nav.visibleViewController { return selectedScreen(visible) }
+        if let tabs = controller as? UITabBarController, let selected = tabs.selectedViewController { return selectedScreen(selected) }
+        return controller
+    }
+    var isCurrent: Bool {
+        guard let controller = viewController, let screenController,
+              Self.selectedScreen(controller) === screenController,
+              controller.viewIfLoaded?.window != nil, !controller.isBeingDismissed,
+              !controller.isMovingFromParent else { return false }
+        var child = controller
+        while let parent = child.parent {
+            if let nav = parent as? UINavigationController, nav.visibleViewController !== child { return false }
+            if let tabs = parent as? UITabBarController, tabs.selectedViewController !== child { return false }
+            if parent.presentedViewController != nil { return false }
+            child = parent
+        }
+        return controller.presentedViewController == nil && screenController.presentedViewController == nil
     }
 }

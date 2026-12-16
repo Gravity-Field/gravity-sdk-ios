@@ -21,6 +21,8 @@ internal final class InAppPresentationGate {
         var contentIds: Set<String> = []
         var visible = false
         var durable = false
+        var attached = false
+        var hostOwned = false
         var expiresAt: TimeInterval?
     }
 
@@ -56,10 +58,29 @@ internal final class InAppPresentationGate {
         if newScreen || self.location != location {
             screen &+= 1
             self.location = location
-            pending = pending.filter { $0.value.visible || $0.value.expiresAt != nil }
+            pending = pending.filter { $0.value.hostOwned || $0.value.visible || $0.value.expiresAt != nil }
         }
         return Request(sequence: sequence, generation: generation, screen: screen)
     }
+
+    /// Captures screen ownership without changing the tracked location.
+    func passiveRequest() -> Request {
+        scoped { sequence &+= 1; return Request(sequence: sequence, generation: generation, screen: screen) }
+    }
+
+    func attached(contentId: String) {
+        scoped { if let id = campaign(for: contentId) { pending[id]?.attached = true } }
+    }
+
+    func detached(contentId: String) {
+        scoped {
+            guard let id = campaign(for: contentId) else { return }
+            pending[id]?.attached = false
+            if pending[id]?.visible == false { pending.removeValue(forKey: id) }
+        }
+    }
+
+    func isSameScreen(_ request: Request) -> Bool { scoped { request.screen == screen } }
 
     func isCurrent(_ request: Request) -> Bool {
         lock.lock()
@@ -76,7 +97,7 @@ internal final class InAppPresentationGate {
         location = nil
     }
 
-    func reserve(campaignId: String, request: Request) -> Reservation? {
+    func reserve(campaignId: String, request: Request, hostOwned: Bool = false) -> Reservation? {
         lock.lock()
         defer { lock.unlock() }
         removeExpired()
@@ -85,7 +106,7 @@ internal final class InAppPresentationGate {
         sequence &+= 1
         let reservation = Reservation(id: sequence, campaignId: campaignId,
                                       generation: generation, screen: screen)
-        pending[campaignId] = Pending(reservation: reservation)
+        pending[campaignId] = Pending(reservation: reservation, hostOwned: hostOwned)
         return reservation
     }
 
@@ -94,10 +115,10 @@ internal final class InAppPresentationGate {
     func present(_ reservation: Reservation, contentIds: [String], show: () -> Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard reservation.generation == generation, reservation.screen == screen,
+        guard var entry = pending[reservation.campaignId],
+              reservation.generation == generation, entry.hostOwned || reservation.screen == screen,
               reservation.id > (confirmedThrough[reservation.campaignId] ?? 0),
               !deliveryPending(reservation.campaignId),
-              var entry = pending[reservation.campaignId],
               entry.reservation == reservation else { return false }
         entry.contentIds.formUnion(contentIds)
         entry.expiresAt = now() + acknowledgementTimeout
@@ -120,6 +141,7 @@ internal final class InAppPresentationGate {
         defer { lock.unlock() }
         guard let campaignId = campaign(for: contentId) else { return }
         pending[campaignId]?.visible = true
+        if !durable, pending[campaignId]?.hostOwned == true { pending[campaignId]?.expiresAt = now() + acknowledgementTimeout }
         if durable {
             pending[campaignId]?.durable = true
             pending[campaignId]?.expiresAt = nil
@@ -130,7 +152,7 @@ internal final class InAppPresentationGate {
         lock.lock()
         defer { lock.unlock() }
         guard let campaignId = campaign(for: contentId),
-              pending[campaignId]?.visible == false else { return }
+              pending[campaignId]?.visible == false, pending[campaignId]?.attached == false else { return }
         pending.removeValue(forKey: campaignId)
     }
 
@@ -139,7 +161,11 @@ internal final class InAppPresentationGate {
         guard deliveryScope() == scope, !deliveryPending(campaignId),
               pending[campaignId]?.durable == true,
               pending[campaignId]?.contentIds.contains(contentId) == true else { return }
-        pending.removeValue(forKey: campaignId)
+        if pending[campaignId]?.attached == true {
+            pending[campaignId]?.durable = false
+            pending[campaignId]?.expiresAt = now() + acknowledgementTimeout
+        }
+        else { pending.removeValue(forKey: campaignId) }
     }
 
     func acknowledgeDelivery(scope: String, campaignId: String, contentId: String) {
@@ -150,7 +176,11 @@ internal final class InAppPresentationGate {
         confirmedThrough[campaignId] = sequence
         trimConfirmed()
         if pending[campaignId]?.contentIds.contains(contentId) == true {
-            pending.removeValue(forKey: campaignId)
+            if pending[campaignId]?.attached == true {
+                pending[campaignId]?.durable = false
+                pending[campaignId]?.visible = false // ACK completes the fence; attachment still owns the campaign.
+            }
+            else { pending.removeValue(forKey: campaignId) }
         }
     }
 
@@ -161,7 +191,11 @@ internal final class InAppPresentationGate {
         // A response from a request started before this ACK may still contain
         // the campaign. Do not let it re-present after the reservation is released.
         confirmedThrough[campaignId] = sequence
-        pending.removeValue(forKey: campaignId)
+        if pending[campaignId]?.attached == true {
+            pending[campaignId]?.durable = false
+            pending[campaignId]?.visible = false // ACK completes the fence; attachment still owns the campaign.
+        }
+        else { pending.removeValue(forKey: campaignId) }
         trimConfirmed()
     }
 
@@ -179,6 +213,7 @@ internal final class InAppPresentationGate {
     private func removeExpired() {
         let time = now()
         pending = pending.filter { campaignId, entry in
+            if entry.attached { return true }
             if entry.durable { return deliveryPending(campaignId) }
             return entry.expiresAt.map { $0 > time } ?? true
         }

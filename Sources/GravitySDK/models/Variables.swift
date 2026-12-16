@@ -1,6 +1,8 @@
 import Foundation
 
 public struct Variables: Decodable {
+    public let tooltipConfig: TooltipConfig?
+    public let positioning: TooltipPositioning?
     public let frameUI: FrameUI?
     public let elements: [Element]?
     public let onLoad: ContentActionModel?
@@ -13,7 +15,7 @@ public struct Variables: Decodable {
     public let raw: [String: JSONValue]
 
     enum CodingKeys: String, CodingKey {
-        case frameUI, elements, onLoad, onImpression, onVisibleImpression, onClose
+        case tooltipConfig, positioning, frameUI, elements, onLoad, onImpression, onVisibleImpression, onClose
     }
 
     public init(
@@ -24,6 +26,8 @@ public struct Variables: Decodable {
         onVisibleImpression: ContentActionModel? = nil,
         onClose: ContentActionModel? = nil
     ) {
+        self.tooltipConfig = nil
+        self.positioning = nil
         self.frameUI = frameUI
         self.elements = elements
         self.onLoad = onLoad
@@ -35,13 +39,26 @@ public struct Variables: Decodable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        frameUI = try container.decodeIfPresent(FrameUI.self, forKey: .frameUI)
+        let raw = try decoder.singleValueContainer().decode([String: JSONValue].self)
+        tooltipConfig = (try? container.decode([String: JSONValue].self, forKey: .tooltipConfig)) == nil ? nil : try? container.decode(TooltipConfig.self, forKey: .tooltipConfig)
+        positioning = (try? container.decode([String: JSONValue].self, forKey: .positioning)) == nil ? nil : try? container.decode(TooltipPositioning.self, forKey: .positioning)
+        // Tolerant tooltip settings must not relax released ordinary-content decoding.
+        if container.contains(.tooltipConfig) || container.contains(.positioning) || raw["frameUI"]?["arrow"] != nil {
+            do {
+                frameUI = try container.decodeIfPresent(FrameUI.self, forKey: .frameUI)
+            } catch {
+                frameUI = nil
+                GravityLogger.i(prefix: "Tooltip", "Warning: invalid tooltip frameUI ignored")
+            }
+        } else {
+            frameUI = try container.decodeIfPresent(FrameUI.self, forKey: .frameUI)
+        }
         elements = try container.decodeIfPresent([Element].self, forKey: .elements)
         onLoad = try container.decodeIfPresent(ContentActionModel.self, forKey: .onLoad)
         onImpression = try container.decodeIfPresent(ContentActionModel.self, forKey: .onImpression)
         onVisibleImpression = try container.decodeIfPresent(ContentActionModel.self, forKey: .onVisibleImpression)
         onClose = try container.decodeIfPresent(ContentActionModel.self, forKey: .onClose)
-        raw = try decoder.singleValueContainer().decode([String: JSONValue].self)
+        self.raw = raw
     }
 
     /// Reads an arbitrary `variables` key, e.g. `variables["my-param"]`.

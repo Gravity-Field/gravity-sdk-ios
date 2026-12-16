@@ -46,6 +46,16 @@ final class RecordingServer: @unchecked Sendable {
     private var heldStatusCode = 200
     private var held: [(NWConnection, Data)] = []
     private var connections: [ObjectIdentifier: NWConnection] = [:]
+    private var deferredChooses: [(NWConnection, Request)] = []
+    var deferChooses = false
+
+    func deliverChoose(at index: Int, json: [String: Any]) {
+        queue.sync {
+            guard deferredChooses.indices.contains(index) else { return }
+            let (connection, request) = deferredChooses[index]
+            respond(connection, request: request, supplied: Response(json: json))
+        }
+    }
 
     // Accessed only on `queue`
     private var campaigns: [[String: Any]] = []
@@ -193,7 +203,10 @@ final class RecordingServer: @unchecked Sendable {
         return Request(path: path, body: body, rawBody: Data(bodyData), method: parts.first.map(String.init) ?? "", headers: headers)
     }
 
-    private func respond(_ connection: NWConnection, request: Request) {
+    private func respond(_ connection: NWConnection, request: Request, supplied: Response? = nil) {
+        if deferChooses && request.path.hasSuffix("/choose") && supplied == nil {
+            deferredChooses.append((connection, request)); return
+        }
         let path = request.path
         var json: [String: Any] = ["user": responseUser]
         if path.hasSuffix("/visit") || path.hasSuffix("/event") {
@@ -201,7 +214,7 @@ final class RecordingServer: @unchecked Sendable {
         } else {
             json["data"] = content
         }
-        let answer = responseHandler?(request) ?? Response(json: json)
+        let answer = supplied ?? responseHandler?(request) ?? Response(json: json)
         if answer.disconnect {
             connection.cancel()
             return

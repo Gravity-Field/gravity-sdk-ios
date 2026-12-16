@@ -3,6 +3,115 @@ import UIKit
 import XCTest
 
 @testable import GravitySDK
+@testable import GravitySDKDemo
+
+final class TooltipDemoRoutingTests: XCTestCase {
+    @MainActor func testLocalVisitPreservesSDKIdentityAndRestoresRoute() async throws {
+        let previous = "http://127.0.0.1:9"
+        TooltipDemoRouting.setProxy(previous)
+        GravitySDK.initialize(apiKey: "routing-fixture", section: UUID().uuidString,
+            gravityEventCallback: TooltipExampleLog.shared.record, logLevel: .debug)
+        GravitySDK.instance.setUser(userId: "existing-user", sessionId: "existing-session")
+        let original = GravitySDK.instance
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first!
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        let anchor = GravityAnchorView(selector: "anchor_test")
+        anchor.frame = CGRect(x: 40, y: 200, width: 200, height: 60)
+        root.view.addSubview(anchor)
+        let navigation = UINavigationController(rootViewController: root)
+        window.rootViewController = navigation
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        for _ in 0..<100 {
+            if anchor.anchorRegistration != nil { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let registration = try XCTUnwrap(anchor.anchorRegistration)
+        registration.ended(silently: false)
+        anchor.onReady()
+        navigation.pushViewController(UIHostingController(rootView: TooltipLocalDemoView(scenario: "Top edge")), animated: false)
+        for _ in 0..<100 {
+            if GravitySDK.instance.proxyUrl != previous { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(GravitySDK.instance === original, "Opening a case must preserve the SDK and closed-anchor identity")
+        XCTAssertEqual(GravitySDK.instance.user?.custom, "existing-user")
+        XCTAssertEqual(GravityLogger.logLevel, .debug)
+        XCTAssertTrue(registration.wasUserClosed)
+        XCTAssertFalse(registration.isCurrent)
+        XCTAssertNotEqual(GravitySDK.instance.proxyUrl, previous)
+        navigation.popViewController(animated: false)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(GravitySDK.instance === original)
+        XCTAssertEqual(GravitySDK.instance.proxyUrl, previous)
+        XCTAssertEqual(GravityLogger.logLevel, .debug)
+        XCTAssertTrue(anchor.anchorRegistration === registration)
+        XCTAssertTrue(registration.wasUserClosed)
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    func testAllCasesHaveFreshCampaignsPerVisitAndNoQueuedEvents() async throws {
+        var previousCampaigns: [String: String] = [:]
+        for _ in 0..<2 {
+            let server = try TooltipDemoServer()
+            let base = try await server.start()
+            defer { server.stop() }
+            for name in TooltipLocalDemoView.cases {
+                let selector = "local-" + name.lowercased().replacingOccurrences(of: " ", with: "-")
+                var request = URLRequest(url: URL(string: base + "/choose")!)
+                request.httpMethod = "POST"
+                request.httpBody = try JSONSerialization.data(withJSONObject: ["data": [["selector": selector]]])
+                let (data, _) = try await URLSession.shared.data(for: request)
+                let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                let rows = try XCTUnwrap(answer["data"] as? [[String: Any]])
+                let payload = try XCTUnwrap(rows.first?["payload"] as? [[String: Any]])
+                let campaign = try XCTUnwrap(payload.first)
+                let id = try XCTUnwrap(campaign["campaignId"] as? String)
+                XCTAssertNotEqual(previousCampaigns[selector], id, name)
+                previousCampaigns[selector] = id
+                let contents = try XCTUnwrap(campaign["contents"] as? [[String: Any]])
+                XCTAssertEqual(contents.first?["contentId"] as? String, selector)
+                // These examples use engagement URLs, never deferred /event submissions.
+                func check(_ value: Any) {
+                    if let object = value as? [String: Any] {
+                        XCTAssertNil(object["event"], name)
+                        if let urls = object["urls"] as? [String] {
+                            XCTAssertTrue(urls.allSatisfy { $0.hasPrefix(base + "/tracking/") }, name)
+                        }
+                        object.values.forEach(check)
+                    } else if let values = value as? [Any] { values.forEach(check) }
+                }
+                check(contents)
+            }
+        }
+    }
+
+    func testFixtureEchoesUserAndKeepsTrackingOnLoopback() async throws {
+        let server = try TooltipDemoServer()
+        let base = try await server.start()
+        defer { server.stop() }
+        var request = URLRequest(url: URL(string: base + "/choose")!)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "user": ["uid": "real-user", "ses": "real-session"],
+            "data": [["selector": "local-top-edge"]]])
+        let (data, _) = try await URLSession.shared.data(for: request)
+        let answer = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(answer["user"] as? [String: String], ["uid": "real-user", "ses": "real-session"])
+        let rows = try XCTUnwrap(answer["data"] as? [[String: Any]])
+        let payload = try XCTUnwrap(rows.first?["payload"] as? [[String: Any]])
+        let contents = try XCTUnwrap(payload.first?["contents"] as? [[String: Any]])
+        let events = try XCTUnwrap(contents.first?["events"] as? [[String: Any]])
+        XCTAssertFalse(events.isEmpty)
+        for event in events {
+            for url in try XCTUnwrap(event["urls"] as? [String]) {
+                XCTAssertTrue(url.hasPrefix(base + "/tracking/"))
+            }
+        }
+    }
+}
 
 final class FormPresentationTests: XCTestCase {
     @MainActor private final class Harness {

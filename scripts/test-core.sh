@@ -10,6 +10,7 @@ swiftc -D CORE_TEST_HARNESS -parse-as-library \
     "$repo/Sources/GravitySDK/utils/WallClock.swift" \
     "$repo/Sources/GravitySDK/utils/InAppPresentation.swift" \
     "$repo/Sources/GravitySDK/utils/ModalImpressionSession.swift" \
+    "$repo/Sources/GravitySDK/utils/TooltipPresentationScope.swift" \
     "$repo/Sources/GravitySDK/utils/VisibleImpressionDelivery.swift" \
     "$repo/Sources/GravitySDK/network/EngagementTransport.swift" \
     "$repo/Sources/GravitySDK/network/NetworkError.swift" \

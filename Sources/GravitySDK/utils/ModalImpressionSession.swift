@@ -7,15 +7,26 @@ internal final class ModalImpressionSession {
     private var fired = false
     private var protected = false
     private var transferCount = 0
-    func beginTransfer() { lock.lock(); transferCount += 1; lock.unlock() }
-    func endTransfer() { lock.lock(); transferCount = max(0, transferCount - 1); lock.unlock() }
+    let tooltipScope: TooltipPresentationScope?
+    func beginTransfer() {
+        lock.lock(); defer { lock.unlock() }
+        transferCount += 1
+        tooltipScope?.beginTransfer()
+    }
+    func endTransfer() {
+        lock.lock(); defer { lock.unlock() }
+        transferCount = max(0, transferCount - 1)
+        tooltipScope?.endTransfer()
+    }
     // True means accepted by the SDK outbox; its staged protection survives UI disposal.
     private let confirm: () -> Bool
     private let release: () -> Void
     private let valid: () -> Bool
     var isValid: Bool { valid() }
 
-    init(confirm: @escaping () -> Bool, release: @escaping () -> Void, valid: @escaping () -> Bool = { true }) {
+    init(confirm: @escaping () -> Bool, release: @escaping () -> Void, valid: @escaping () -> Bool = { true },
+         tooltipScope: TooltipPresentationScope? = nil) {
+        self.tooltipScope = tooltipScope
         self.confirm = confirm
         self.release = release
         self.valid = valid

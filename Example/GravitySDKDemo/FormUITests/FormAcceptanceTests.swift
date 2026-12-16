@@ -1,5 +1,191 @@
 import XCTest
 
+final class TooltipDemoAcceptanceTests: XCTestCase {
+    private var app: XCUIApplication!
+    override func tearDown() {
+        app?.terminate()
+        XCUIDevice.shared.orientation = .portrait
+        super.tearDown()
+    }
+    private func open(_ name: String) {
+        app = XCUIApplication()
+        app.launchEnvironment = [:]
+        app.launch()
+        app.buttons["Tooltip & anchors"].tap()
+        let row = app.buttons[name]
+        for _ in 0..<8 {
+            if row.exists && row.isHittable && row.frame.maxY < app.frame.maxY - 100 { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 3))
+        row.tap()
+        XCTAssertTrue(app.buttons[name == "Duplicate selector" ? "Request shared selector" : "Show tooltip"].waitForExistence(timeout: 5))
+    }
+    private func show() {
+        app.buttons["Show tooltip"].tap()
+        XCTAssertTrue(app.buttons["Close tooltip"].waitForExistence(timeout: 5))
+    }
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "tooltip-" + name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+    func testEdgesAndCloseAndOutsideTap() {
+        for name in ["Top edge", "Bottom edge", "Left edge", "Right edge"] {
+            open(name); show(); capture(name)
+            if name == "Top edge" {
+                app.buttons["Outside host action"].tap()
+                XCTAssertFalse(app.buttons["Close tooltip"].exists)
+                XCTAssertTrue(app.staticTexts["Outside host action received"].exists)
+            } else {
+                app.buttons["Close tooltip"].tap()
+                XCTAssertFalse(app.buttons["Close tooltip"].exists)
+            }
+            app.terminate()
+        }
+    }
+    func testLongTextAndSDKDismissal() {
+        open("Long text"); show(); capture("long-text")
+        app.buttons["Dismiss via SDK"].tap()
+        XCTAssertTrue(app.staticTexts["dismissInApp: true"].waitForExistence(timeout: 3))
+    }
+    func testRepeatedVisitsResetLocalCountersWithoutRestartingTheApp() {
+        open("Top edge")
+        for (index, name) in ["Top edge", "Long text", "Top edge"].enumerated() {
+            if index > 0 {
+                app.buttons[name].tap()
+                XCTAssertTrue(app.buttons["Show tooltip"].waitForExistence(timeout: 5))
+            }
+            XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 0")
+            show()
+            XCTAssertTrue(app.staticTexts["Impressions: 1 · visible: 1 · closes: 0"].waitForExistence(timeout: 4))
+            XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 1")
+            app.buttons["Close tooltip"].tap()
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.buttons["Top edge"].waitForExistence(timeout: 4))
+        }
+    }
+    func testScrollingAnchorLeavesViewport() {
+        open("Scrolling list"); show(); capture("scroll-before")
+        app.scrollViews["tooltip.local-scroll"].swipeUp()
+        capture("scroll-after")
+        XCTAssertFalse(app.buttons["Close tooltip"].exists)
+        app.scrollViews["tooltip.local-scroll"].swipeDown()
+        XCTAssertTrue(app.buttons["Close tooltip"].waitForExistence(timeout: 4))
+        capture("scroll-returned")
+        XCTAssertTrue(app.staticTexts["Impressions: 1 · visible: 1 · closes: 0"].exists)
+    }
+    func testRemovedAnchorClosesTooltip() {
+        open("Remove anchor")
+        app.buttons["Remove anchor in 2 seconds"].tap()
+        show(); capture("before-removal")
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == NO"), object: app.buttons["Close tooltip"])
+        wait(for: [gone], timeout: 5)
+        capture("after-removal")
+        app.buttons["Restore anchor"].tap()
+        // Restoring this SwiftUI branch creates a fresh anchor; signal its readiness.
+        show()
+        capture("restored-anchor-new-request")
+    }
+    func testRotationAndReplacement() {
+        open("Rotation"); show(); capture("portrait")
+        XCUIDevice.shared.orientation = .landscapeRight
+        XCTAssertTrue(app.buttons["Close tooltip"].exists)
+        capture("landscape")
+        app.terminate(); XCUIDevice.shared.orientation = .portrait
+        open("Queued second selector"); show(); capture("first-campaign")
+        app.buttons["Queue second selector"].tap()
+        XCTAssertFalse(app.staticTexts["Queued second selector is now shown"].exists)
+        capture("second-selector-waits")
+        app.buttons["Close tooltip"].tap()
+        XCTAssertTrue(app.staticTexts["Queued second selector is now shown"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.buttons.matching(identifier: "Close tooltip").count, 1)
+        capture("replacement-campaign")
+    }
+    func testSameAnchorReplacesAndBodyTapCloses() {
+        open("Same anchor replacement"); show()
+        app.buttons["Request replacement on same anchor"].tap()
+        XCTAssertTrue(app.staticTexts["Replacement on the same anchor"].waitForExistence(timeout: 4))
+        capture("same-anchor-replacement")
+        app.terminate()
+        open("Tap body")
+        app.buttons["Show tooltip"].tap()
+        let body = app.staticTexts["Tap this body to close. No interactive elements."]
+        XCTAssertTrue(body.waitForExistence(timeout: 4)); capture("body-tap-before")
+        body.tap()
+        XCTAssertFalse(body.exists); capture("body-tap-after")
+    }
+    func testDecisionCasesAreVisibleWithoutScrolling() {
+        app = XCUIApplication(); app.launchEnvironment = [:]; app.launch()
+        app.buttons["Tooltip & anchors"].tap()
+        for (id, title) in [("Duplicate selector", "Two anchors · same selector"), ("RTL alignment", "RTL · start/end mirroring"), ("Presentation lock", "Presentation lock · request counts")] {
+            XCTAssertTrue(app.buttons[id].isHittable, id)
+            XCTAssertEqual(app.buttons[id].label, title)
+        }
+        capture("featured-decisions")
+    }
+    func testDuplicateSelectorBindingAndFirstVisibleFallback() {
+        open("Duplicate selector")
+        XCTAssertTrue(app.otherElements["tooltip.duplicate.first"].exists)
+        XCTAssertTrue(app.otherElements["tooltip.duplicate.second"].exists)
+        app.buttons["Request shared selector"].tap()
+        XCTAssertTrue(app.buttons["Close tooltip"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 1")
+        let firstPosition = app.buttons["Close tooltip"].frame.midY
+        capture("duplicate-first-bound")
+        app.switches["Hide first anchor"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertFalse(app.buttons["Close tooltip"].exists)
+        XCTAssertTrue(app.staticTexts["Impressions: 1 · visible: 1 · closes: 0"].exists)
+        capture("duplicate-hidden-no-transfer")
+        app.switches["Hide first anchor"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Close tooltip"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.buttons["Close tooltip"].frame.midY, firstPosition, accuracy: 3)
+        XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 1")
+        capture("duplicate-restored-same-binding")
+        app.buttons["Close tooltip"].tap()
+        app.switches["Hide first anchor"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        app.buttons["Request shared selector"].tap()
+        XCTAssertTrue(app.buttons["Close tooltip"].waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(app.buttons["Close tooltip"].frame.midY, firstPosition + 50)
+        XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 2")
+        capture("duplicate-second-first-visible")
+    }
+    func testRTLAlignmentMirrorsStartAndEnd() {
+        open("RTL alignment"); show(); capture("ltr")
+        let ltrX = app.buttons["Close tooltip"].frame.minX
+        app.switches["Right-to-left layout"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(app.switches["Right-to-left layout"].value as? String, "1")
+        XCTAssertLessThan(app.buttons["Close tooltip"].frame.minX, ltrX - 20); capture("rtl")
+        app.switches["Right-to-left layout"].coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        XCTAssertEqual(app.switches["Right-to-left layout"].value as? String, "0")
+        XCTAssertEqual(app.buttons["Close tooltip"].frame.minX, ltrX, accuracy: 3)
+        capture("ltr-restored")
+    }
+    func testPresentationLockSuppressesChooseUntilUnlock() {
+        open("Presentation lock")
+        app.switches["Presentation locked"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertEqual(app.switches["Presentation locked"].value as? String, "1")
+        app.buttons["Request now"].tap(); app.buttons["Request now"].tap()
+        XCTAssertFalse(app.buttons["Close tooltip"].exists)
+        XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 0"); capture("locked-zero-choose")
+        app.switches["Presentation locked"].coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["Close tooltip"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.staticTexts["tooltip.choose-count"].label, "/choose for this selector: 1"); capture("unlocked-one-choose")
+    }
+    func testKeyboardAndBackdrop() {
+        open("Keyboard"); show()
+        app.textFields["tooltip.local-keyboard"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 3))
+        app.textFields["tooltip.local-keyboard"].typeText("Typing with the tooltip open")
+        capture("keyboard")
+        app.terminate()
+        open("Escape and backdrop"); show(); capture("backdrop")
+        app.buttons["Close tooltip"].tap()
+        XCTAssertFalse(app.buttons["Close tooltip"].exists)
+    }
+}
+
 final class FormAcceptanceTests: XCTestCase {
     private let base = "http://127.0.0.1:18731"
     private var app: XCUIApplication!

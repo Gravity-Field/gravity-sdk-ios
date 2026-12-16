@@ -411,6 +411,70 @@ import UIKit
         await cleanup(root, sdk)
     }
 
+    static func tooltipCover(_ root: UIViewController, _ server: RecordingServer) async {
+        cases += 1
+        log("START tooltip idle tracking and route cover")
+        server.reset(); events = []
+        let sdk = sdk(server), selector = prefix + "anchor", contentId = prefix + "tooltip"
+        let value: [String: Any] = ["contentId": contentId, "contentType": "native", "deliveryMethod": "tooltip",
+            "variables": ["elements": [["type": "text", "text": "Hosted anchored tooltip"]],
+                "onImpression": ["action": "impression"], "onClose": ["action": "close"]],
+            "events": ["impression", "visible_impression", "close"].map { action in
+                ["type": action, "urls": [server.url + "/" + action + "/" + contentId]] as [String: Any]
+            }]
+        server.reset(content: [["selector": selector, "payload": [["campaignId": contentId,
+            "experienceId": "e", "variationId": "v", "decisionId": "d", "contents": [value]]]]])
+        let anchor = GravityAnchorView(selector: selector)
+        anchor.frame = CGRect(x: 120, y: 300, width: 100, height: 44); root.view.addSubview(anchor)
+        defer { anchor.removeFromSuperview() }
+        await sdk.fetchAnchorContent(selector: selector, viewController: root)
+        _ = await wait { events.contains("visible:tooltip") }
+        guard let overlay = root.view.window?.subviews.first(where: { $0.accessibilityIdentifier == "gravity.tooltip" }) else {
+            check(false, "tooltip attached in hosted process"); return
+        }
+        await pause(0.4) // More than ten idle frames, so the display link is sleeping.
+        let cover = UIViewController(); cover.modalPresentationStyle = .overFullScreen
+        await withCheckedContinuation { continuation in root.present(cover, animated: false) { continuation.resume() } }
+        _ = await wait(1) { overlay.isHidden }
+        check(overlay.isHidden, "idle tooltip hides when an over-fullscreen route covers its host")
+        await withCheckedContinuation { continuation in cover.dismiss(animated: false) { continuation.resume() } }
+        _ = await wait(1) { !overlay.isHidden }
+        check(!overlay.isHidden, "tooltip resumes after route returns")
+        check(events.filter { $0 == "impression:tooltip" }.count == 1, "route return does not send another impression")
+        check(!events.contains("close:tooltip"), "route cover and return are not close events")
+        sdk.dismissInApp(contentId: contentId)
+        _ = await wait { events.contains("close:tooltip") }
+        await cleanup(root, sdk)
+    }
+
+    static func tooltipInsideModal(_ root: UIViewController, _ server: RecordingServer, method: DeliveryMethod) async {
+        cases += 1
+        let label = "tooltip anchor inside SDK \(method)"
+        log("START " + label)
+        server.reset(); events = []
+        let sdk = sdk(server), modal = content("modal", nil, method, server.url)
+        let campaign = Campaign(payload: [CampaignVariation(campaignId: "modal", experienceId: "e", variationId: "v", decisionId: "d", contents: [modal])])
+        check(sdk.showBackendContent(root, modal, campaign), label + " host attached")
+        _ = await wait { events.contains("impression:modal") && root.presentedViewController?.isBeingPresented == false }
+        guard let host = root.presentedViewController else { check(false, label + " host exists"); return }
+        let selector = prefix + "anchor", tooltipId = prefix + "tooltip"
+        let value: [String: Any] = ["contentId": tooltipId, "contentType": "native", "deliveryMethod": "tooltip",
+            "variables": ["elements": [["type": "text", "text": "Blocked tooltip"]]]]
+        server.reset(content: [["selector": selector, "payload": [["campaignId": tooltipId,
+            "experienceId": "e", "variationId": "v", "decisionId": "d", "contents": [value]]]]])
+        let anchor = GravityAnchorView(selector: selector)
+        anchor.frame = CGRect(x: max(10, host.view.bounds.midX - 50), y: max(10, host.view.bounds.midY - 22), width: 100, height: 44)
+        host.view.addSubview(anchor)
+        await sdk.fetchAnchorContent(selector: selector, viewController: host)
+        await pause(0.1)
+        check(!events.contains("impression:tooltip"), label + " one-in-app gate rejects tooltip")
+        sdk.dismissInApp(contentId: tooltipId)
+        sdk.dismissInApp(contentId: modal.contentId)
+        _ = await wait { root.presentedViewController == nil }
+        anchor.removeFromSuperview()
+        await cleanup(root, sdk)
+    }
+
     static func run() async {
         guard !started else { return }; started = true
         let previousConfiguration = SdkConfiguration.shared.snapshot
@@ -422,7 +486,13 @@ import UIKit
         do { try await server.start() } catch { return }
         defer { server.stop() }
         let mode = ProcessInfo.processInfo.environment["HOSTED_TEST_MODE"] ?? "all"
-        if mode != "cancellation" && mode != "impressions" && mode != "single" {
+        #if CANONICAL_HOSTED
+        if mode == "canonical" || mode == "all" {
+            do { try await TooltipDecisionPipelineTests().runCanonicalVectors(); cases += 119 }
+            catch { check(false, "Canonical runner: \(error)") }
+        }
+        #endif
+        if mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for from in methods {
                 for to in methods + [.snackBar] {
                     await step(root, server, from: from, to: to, close: true)
@@ -430,7 +500,7 @@ import UIKit
                 }
             }
         }
-        if mode != "impressions" && mode != "single" {
+        if mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for reason in ["user", "invalidation", "background"] { await cancellation(root, server, reason: reason) }
         }
         if mode == "all" || mode == "impressions" {
@@ -441,6 +511,10 @@ import UIKit
                 for next in methods + [.snackBar] { await single(root, server, open: open, next: next) }
             }
             for next in methods { await snackbarOpen(root, server, next: next) }
+        }
+        if mode == "all" || mode == "tooltip" {
+            await tooltipCover(root, server)
+            for method in methods { await tooltipInsideModal(root, server, method: method) }
         }
         log("COMPLETE cases=\(cases) failures=\(failures.count)")
         let result: [String: Any] = ["cases": cases, "failures": failures, "os": UIDevice.current.systemVersion]

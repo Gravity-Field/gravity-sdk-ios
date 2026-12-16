@@ -103,9 +103,7 @@ struct OfflineQueuePanelView: View {
     @MainActor private func setOffline(_ value: Bool) {
         // The demo sets no options, content settings or proxy of its own, so nil restores them;
         // a nil proxyUrl removes the proxy and requests go to the Gravity API again.
-        GravitySDK.instance.setOptions(
-            options: nil, contentSettings: nil, proxyUrl: value ? Self.offlineProxyUrl : nil
-        )
+        TooltipDemoRouting.setProxy(value ? Self.offlineProxyUrl : nil)
         Self.simulatingOffline = value
         offline = value
     }

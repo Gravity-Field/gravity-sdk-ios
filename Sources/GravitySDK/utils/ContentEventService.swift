@@ -74,14 +74,14 @@ internal class ContentEventService {
     /// and persistence failure; a network WRIMP still requires successful persistence first.
     func sendModalVisibleImpression(
         _ content: CampaignContent, _ campaign: Campaign, sdk: GravitySDK,
-        openingId: UUID, scope: String
+        openingId: UUID, scope: String, trackingApiKey: String? = nil
     ) -> Bool {
         // Appearance keeps the bounded EGO-248 fence even without a durable WRIMP.
         sdk.presentationGate.visible(contentId: content.contentId)
         func notifyAppearance() {
             sdk.callbackTrackingEvent(ContentVisibleImpressionEvent(content: content, campaign: campaign))
             if let custom = content.variables?.onVisibleImpression, custom.action != .visibleImpression {
-                trackEngagement(contentAction: custom, content: content)
+                trackEngagement(contentAction: custom, content: content, apiKey: trackingApiKey)
             }
         }
         guard let event = content.events?.first(where: { $0.type == .visibleImpression }),
@@ -129,14 +129,16 @@ internal class ContentEventService {
 
     private func trackEngagement(
         contentAction: ContentActionModel,
-        content: CampaignContent
+        content: CampaignContent,
+        apiKey: String? = nil
     ) {
         guard let event = content.events?.first(where: { $0.type == contentAction.action }) else {
             return
         }
         Task {
             do {
-                try await repository.trackEngagementEvent(urls: event.urls)
+                if let apiKey { try await repository.trackEngagementEvent(urls: event.urls, apiKey: apiKey) }
+                else { try await repository.trackEngagementEvent(urls: event.urls) }
             } catch {
                 guard !ReportPolicy.isCancellation(error) else { return }
                 GravityLogger.e("ContentEvent", "Engagement delivery failed", error)

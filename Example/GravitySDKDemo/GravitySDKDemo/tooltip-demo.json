@@ -1,0 +1,1845 @@
+{
+  "local-top-edge": {
+    "campaignId": "local-top-edge",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-top-edge",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": true,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "top",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip flip-top",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "text",
+              "text": "A tall measured body forces the requested placement to flip to the opposite side. A tall measured body forces the requested placement to flip to the opposite side. A tall measured body forces the requested placement to flip to the opposite side. A tall measured body forces the requested placement to flip to the opposite side. ",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-top-edge"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-top-edge"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-top-edge"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-bottom-edge": {
+    "campaignId": "local-bottom-edge",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-bottom-edge",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": true,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip flip",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "text",
+              "text": "A tall measured body forces the requested placement to flip to the opposite side. A tall measured body forces the requested placement to flip to the opposite side. A tall measured body forces the requested placement to flip to the opposite side. A tall measured body forces the requested placement to flip to the opposite side. ",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-bottom-edge"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-bottom-edge"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-bottom-edge"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-left-edge": {
+    "campaignId": "local-left-edge",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-left-edge",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": true,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 140,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "left",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip flip-left",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-left-edge"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-left-edge"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-left-edge"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-right-edge": {
+    "campaignId": "local-right-edge",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-right-edge",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": true,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 140,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "right",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip flip-right",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-right-edge"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-right-edge"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-right-edge"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-long-text": {
+    "campaignId": "local-long-text",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-long-text",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 180,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip max-width",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "text",
+              "text": "Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. Long tooltip content remains scrollable at large text sizes. ",
+              "style": {
+                "fontSize": 20,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-long-text"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-long-text"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-long-text"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-scrolling-list": {
+    "campaignId": "local-scrolling-list",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-scrolling-list",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip scroll",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-scrolling-list"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-scrolling-list"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-scrolling-list"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-remove-anchor": {
+    "campaignId": "local-remove-anchor",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-remove-anchor",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip recreation",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-remove-anchor"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-remove-anchor"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-remove-anchor"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-rotation": {
+    "campaignId": "local-rotation",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-rotation",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tooltip bottom",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-rotation"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-rotation"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-rotation"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-second": {
+    "campaignId": "local-second",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-second",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Queued second selector is now shown",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-second"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-second"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-second"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-queued-second-selector": {
+    "campaignId": "local-queued-second-selector",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-queued-second-selector",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "First campaign: request the second below",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-queued-second-selector"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-queued-second-selector"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-queued-second-selector"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-same-anchor-replacement": {
+    "campaignId": "local-same-anchor-replacement",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-same-anchor-replacement",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "First campaign: request the second below",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-same-anchor-replacement"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-same-anchor-replacement"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-same-anchor-replacement"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-replacement": {
+    "campaignId": "local-replacement",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-replacement",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Replacement on the same anchor",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-replacement"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-replacement"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-replacement"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-tap-body": {
+    "campaignId": "local-tap-body",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-tap-body",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": true,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "top",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Tap this body to close. No interactive elements.",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-tap-body"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-tap-body"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-tap-body"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-escape-and-backdrop": {
+    "campaignId": "local-escape-and-backdrop",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-escape-and-backdrop",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": true,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Escape closes even when outside taps are disabled",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-escape-and-backdrop"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-escape-and-backdrop"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-escape-and-backdrop"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-duplicate-selector": {
+    "campaignId": "local-duplicate-selector",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-duplicate-selector",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "This tooltip uses the first visible registration",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-duplicate-selector"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-duplicate-selector"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-duplicate-selector"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-rtl-alignment": {
+    "campaignId": "local-rtl-alignment",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-rtl-alignment",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "start",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "Start alignment mirrors under RTL",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-rtl-alignment"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-rtl-alignment"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-rtl-alignment"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-presentation-lock": {
+    "campaignId": "local-presentation-lock",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-presentation-lock",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "This appears only when presentation is unlocked",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-presentation-lock"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-presentation-lock"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-presentation-lock"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  },
+  "local-keyboard": {
+    "campaignId": "local-keyboard",
+    "experienceId": "offline",
+    "variationId": "offline",
+    "contents": [
+      {
+        "contentId": "local-keyboard",
+        "contentType": "native",
+        "deliveryMethod": "tooltip",
+        "variables": {
+          "tooltipConfig": {
+            "dismissOnTapOutside": false,
+            "showBackdrop": false,
+            "backdropColor": "#14283c80",
+            "maxWidth": 230,
+            "autoDismissSeconds": 0
+          },
+          "positioning": {
+            "direction": "bottom",
+            "alignment": "center",
+            "offset": "8px",
+            "allowFlip": true
+          },
+          "frameUI": {
+            "container": {
+              "style": {
+                "backgroundColor": "#263238",
+                "cornerRadius": 8,
+                "padding": {
+                  "left": 12,
+                  "right": 12,
+                  "top": 12,
+                  "bottom": 12
+                },
+                "outlineColor": "#90caf9"
+              }
+            },
+            "arrow": {
+              "width": 16,
+              "height": 8,
+              "alignment": "center",
+              "color": "#263238"
+            }
+          },
+          "elements": [
+            {
+              "type": "text",
+              "text": "The tooltip follows the anchor above the keyboard",
+              "style": {
+                "fontSize": 18,
+                "textColor": "#ffffff"
+              }
+            },
+            {
+              "type": "button",
+              "text": "Close tooltip",
+              "onClick": {
+                "action": "close",
+                "closeOnClick": false
+              },
+              "style": {
+                "textStyle": {
+                  "fontSize": 16,
+                  "color": "#ffffff"
+                }
+              }
+            }
+          ],
+          "onLoad": {
+            "action": "load"
+          },
+          "onImpression": {
+            "action": "impression"
+          },
+          "onClose": {
+            "action": "close"
+          }
+        },
+        "events": [
+          {
+            "type": "impression",
+            "urls": [
+              "/tracking/impression/local-keyboard"
+            ]
+          },
+          {
+            "type": "visible_impression",
+            "urls": [
+              "/tracking/visible_impression/local-keyboard"
+            ]
+          },
+          {
+            "type": "close",
+            "urls": [
+              "/tracking/close/local-keyboard"
+            ]
+          }
+        ]
+      }
+    ],
+    "decisionId": "offline"
+  }
+}

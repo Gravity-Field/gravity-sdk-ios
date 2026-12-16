@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "feature": "tooltipMeasurement",
+  "vectors": [
+    {
+      "id": "C-M001",
+      "scenarioIds": [
+        "C-012",
+        "C-018"
+      ],
+      "input": {
+        "screen": {
+          "width": 400,
+          "height": 800
+        },
+        "safeArea": {
+          "left": 0,
+          "top": 0,
+          "right": 0,
+          "bottom": 0
+        },
+        "anchorRect": {
+          "x": 180,
+          "y": 300,
+          "width": 40,
+          "height": 40
+        },
+        "direction": "left",
+        "maxWidth": 280,
+        "offset": 8,
+        "arrowHeight": 8,
+        "measureResponses": [
+          {
+            "bodyWidth": 193,
+            "bodyHeight": 100
+          },
+          {
+            "bodyWidth": 165,
+            "bodyHeight": 140
+          }
+        ]
+      },
+      "expectedOutcome": {
+        "bodyWidthLimits": [
+          280,
+          165
+        ],
+        "selectedSide": "left",
+        "outerSize": {
+          "width": 172,
+          "height": 140
+        },
+        "sideReconsideredAfterSecondMeasure": false
+      }
+    },
+    {
+      "id": "C-M002",
+      "scenarioIds": [
+        "C-012"
+      ],
+      "input": {
+        "safeWidth": 300,
+        "safeHeight": 300,
+        "direction": "right",
+        "maxWidth": 280,
+        "arrowHeight": 8,
+        "measuredBody": {
+          "width": 280,
+          "height": 600
+        }
+      },
+      "expectedOutcome": {
+        "initialBodyWidthLimit": 280,
+        "maxBodyHeight": 300,
+        "outerWidth": 287,
+        "bodyScrollsVertically": true
+      }
+    }
+  ]
+}

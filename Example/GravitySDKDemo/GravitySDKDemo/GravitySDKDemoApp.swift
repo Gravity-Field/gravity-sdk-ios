@@ -8,6 +8,10 @@ struct GravitySDKDemoApp: App {
 
     private static var demoConfiguration: (apiKey: String, section: String)? {
         let environment = ProcessInfo.processInfo.environment
+        if let mock = environment["GRAVITY_TOOLTIP_MOCK_URL"], let url = URL(string: mock),
+           ["127.0.0.1", "localhost"].contains(url.host ?? "") {
+            return ("fixture-key", "tooltip-" + (environment["GRAVITY_TOOLTIP_RUN"] ?? "manual"))
+        }
         if let mock = environment["GRAVITY_FORM_MOCK_URL"], let url = URL(string: mock),
            ["127.0.0.1", "localhost"].contains(url.host ?? "") {
             return ("fixture-key", "forms-" + (environment["GRAVITY_FORM_RUN"] ?? "manual"))
@@ -20,10 +24,25 @@ struct GravitySDKDemoApp: App {
     }
 
     init() {
-        guard let configuration = Self.demoConfiguration else { return }
         #if DEBUG
         GravitySDK.instance.errorReportingEnabled = false
         #endif
+        guard let configuration = Self.demoConfiguration else {
+            if !GravitySDK.isInitialized {
+                GravitySDK.initialize(apiKey: "offline-fixture", section: "tooltip-local-\(UUID().uuidString)",
+                    gravityEventCallback: TooltipExampleLog.shared.record, logLevel: .debug)
+                GravitySDK.instance.setUser(userId: "offline-tooltip-demo", sessionId: "offline-tooltip-session")
+            }
+            return
+        }
+        if let mock = ProcessInfo.processInfo.environment["GRAVITY_TOOLTIP_MOCK_URL"],
+           let url = URL(string: mock), ["127.0.0.1", "localhost"].contains(url.host ?? "") {
+            if ProcessInfo.processInfo.environment["GRAVITY_TOOLTIP_LATE_INITIALIZATION"] == "1" { return }
+            GravitySDK.initialize(apiKey: configuration.apiKey, section: configuration.section,
+                gravityEventCallback: TooltipExampleLog.shared.record, logLevel: .debug)
+            TooltipDemoRouting.setProxy(mock)
+            return
+        }
         if let mock = ProcessInfo.processInfo.environment["GRAVITY_FORM_MOCK_URL"],
            let url = URL(string: mock), ["127.0.0.1", "localhost"].contains(url.host ?? "") {
             GravitySDK.initialize(apiKey: configuration.apiKey, section: configuration.section,
@@ -35,13 +54,13 @@ struct GravitySDKDemoApp: App {
                     }
                     return content
                 })
-            GravitySDK.instance.setOptions(options: nil, contentSettings: nil, proxyUrl: mock)
+            TooltipDemoRouting.setProxy(mock)
             return
         }
         GravitySDK.initialize(
             apiKey: configuration.apiKey,
             section: configuration.section,
-            gravityEventCallback: { event in },
+            gravityEventCallback: TooltipExampleLog.shared.record,
             productViewBuilder: ReviewPromptCoordinator.shared.integration.productViewBuilder,
             logLevel: LogLevel.debug,
             inAppPreparation: ReviewPromptCoordinator.shared.integration.preparation()
@@ -54,11 +73,16 @@ struct GravitySDKDemoApp: App {
     var body: some Scene {
         WindowGroup {
             if Self.demoConfiguration != nil {
-                if ProcessInfo.processInfo.environment["GRAVITY_FORM_MOCK_URL"] != nil { FormsExampleView() }
+                if ProcessInfo.processInfo.environment["GRAVITY_TOOLTIP_MOCK_URL"] != nil { TooltipExampleView() }
+                else if ProcessInfo.processInfo.environment["GRAVITY_FORM_MOCK_URL"] != nil { FormsExampleView() }
                 else { ContentView() }
             } else {
-                Text("Set GRAVITY_DEMO_API_KEY and GRAVITY_DEMO_SECTION in your local Xcode Run scheme to start the demo.")
-                    .padding()
+                NavigationStack {
+                    VStack(spacing: 20) {
+                        Text("Set GRAVITY_DEMO_API_KEY and GRAVITY_DEMO_SECTION for real campaigns. Offline tooltip cases need no key.")
+                        NavigationLink("Tooltip & anchors") { TooltipAnchorsDemoView() }
+                    }.padding()
+                }
             }
         }
     }
