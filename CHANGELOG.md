@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Try the next automatic campaign when root content is empty.
 - Prevent stale automatic content from appearing.
 - Skip malformed response entries while keeping valid content.
 - Add tooltip campaigns attached to a screen element: `GravityAnchorView` and `GravityAnchorSwiftUIView`, plus `fetchAnchorContent`.

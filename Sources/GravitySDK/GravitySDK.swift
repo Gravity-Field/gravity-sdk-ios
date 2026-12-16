@@ -1136,7 +1136,16 @@ public class GravitySDK {
             guard let elements = content.variables?.elements,
                 !elements.isEmpty
             else {
-                return
+                // Empty roots release their reservation through defer without waiting or showing.
+                // Invalidated automatic requests must still stop before selecting another candidate.
+                try Task.checkCancellation()
+                guard Self._instance === self,
+                      presentationRevision.current == revision,
+                      presentationGate.isCurrent(request), !isPresentationLocked,
+                      repository.sessionManager.isCurrent(identityGeneration),
+                      let targetViewController,
+                      await isViewControllerActive(targetViewController) else { return }
+                continue
             }
 
             let budgetPausedAt = presentationTiming.now()
