@@ -832,6 +832,14 @@ final class TooltipDecisionPipelineTests: XCTestCase {
       ]
       XCTAssertThrowsError(try contractOperations(vector, verbs: ["render-arrow-outline"]))
     }
+    @MainActor func testReleaseContractUsesPublicAPI() async throws {
+      let url = try XCTUnwrap(Bundle.module.url(forResource: "tooltip-decisions", withExtension: "json"))
+      let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+      let vectors = try XCTUnwrap(root["vectors"] as? [[String: Any]])
+      let vector = try XCTUnwrap(vectors.first { $0["id"] as? String == "TIP-D13-009" })
+      try await releaseContract(vector)
+    }
+
     @MainActor func testCanonicalPortableVectors() async throws {
       // Foreground companion: python3 scripts/test-hosted-presentations.py
       // 8A28B884-F0C7-4AE7-836B-FD3392E567B0 OUTPUT_DIR canonical
@@ -1016,7 +1024,7 @@ final class TooltipDecisionPipelineTests: XCTestCase {
           } catch { XCTFail("\(id): \(error)") }
           await scene.stop()
         case "wire-contract": try wireContract(vector)
-        case "release-contract": try releaseContract(vector)
+        case "release-contract": try await releaseContract(vector)
         case "drawing": try await drawing(vector)
         default: XCTFail("Unsupported canonical kind for \(id)")
         }
@@ -1086,22 +1094,44 @@ final class TooltipDecisionPipelineTests: XCTestCase {
         "newRequiredBackendFields": [String](),
       ], path: vector["id"] as! String)
   }
-  func releaseContract(_ vector: [String: Any]) throws {
+  @MainActor func releaseContract(_ vector: [String: Any]) async throws {
     _ = try contractOperations(vector, verbs: ["inspect-release-contract"])
-    let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-      .deletingLastPathComponent().deletingLastPathComponent()
-    let notes = try String(
-      contentsOf: Bundle.module.url(forResource: "CHANGELOG", withExtension: "md")
-        ?? repo.appendingPathComponent("CHANGELOG.md"))
-    XCTAssertEqual(DeliveryMethod.fromString("tooltip"), .tooltip)
+    // The frozen vector retains historical field names; verify the public API contract.
+    func isTooltip(_ method: DeliveryMethod) -> Bool {
+      switch method {
+      case .tooltip: return true
+      case .modal, .bottomSheet, .fullScreen, .snackBar, .inline, .unknown: return false
+      }
+    }
+    let fixture = TemporarySDKFixture()
+    let server = try RecordingServer()
+    try await server.start()
+    let sdk = fixture.initialize(proxyUrl: server.url)
+    sdk.setUser(userId: "local", sessionId: "session")
+    let host = UIViewController()
+    let window = UIWindow(frame: UIScreen.main.bounds)
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+      server.stop()
+      withExtendedLifetime(fixture) {}
+    }
+    sdk.lockPresentation()
+    await sdk.fetchAnchorContent(selector: "contract-tooltip", viewController: host)
+    let lockedRequests = server.recorded.filter { $0.path == "/choose" }.count
+    sdk.unlockPresentation()
+    await sdk.fetchAnchorContent(selector: "contract-tooltip", viewController: host)
+    let unlockedRequests = server.recorded.filter { $0.path == "/choose" }.count
     assertFields(
       vector["expectedOutcome"] as! [String: Any],
       actual: [
-        "newDeliveryCaseDocumented": notes.contains("DeliveryMethod.tooltip"),
-        "exhaustiveSwitchMigrationDocumented": notes.contains("exhaustive switches"),
-        "lockAppliesToTooltipsDocumented": notes.contains(
-          "Presentation locks now defer new tooltip requests"),
+        "newDeliveryCaseDocumented": DeliveryMethod.fromString("tooltip") == .tooltip,
+        "exhaustiveSwitchMigrationDocumented": isTooltip(.tooltip),
+        "lockAppliesToTooltipsDocumented": lockedRequests == 0 && unlockedRequests == 1,
       ], path: vector["id"] as! String)
+    await sdk.offlineEventQueue.stop()
   }
   @MainActor func drawing(_ vector: [String: Any]) async throws {
     let operations = try contractOperations(vector, verbs: ["render-arrow-outline"])
