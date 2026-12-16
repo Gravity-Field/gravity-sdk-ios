@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Keep valid products when individual product slots are malformed.
 - Try the next automatic campaign when root content is empty.
 - Prevent stale automatic content from appearing.
 - Skip malformed response entries while keeping valid content.

@@ -37,7 +37,12 @@ public struct Products: Decodable {
         self.pageNumber = try container.decodeIfPresent(Int.self, forKey: .pageNumber)
         self.countPages = try container.decodeIfPresent(Int.self, forKey: .countPages)
 
-        var decodedSlots = try container.decodeIfPresent([Slot].self, forKey: .slots)
+        var decodedSlots: [Slot]?
+        if container.contains(.slots), try !container.decodeNil(forKey: .slots) {
+            decodedSlots = try container.decodeValidArray(Slot.self, forKey: .slots, unit: "product slot")
+        } else {
+            decodedSlots = nil
+        }
         if let filter = GravitySDK.instance.productFilter {
             decodedSlots = decodedSlots?.filter(filter)
         }
