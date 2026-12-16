@@ -36,6 +36,31 @@ public struct CampaignContent: Decodable {
         self.events = events
     }
 
+    enum CodingKeys: String, CodingKey {
+        case contentId, templateSystemName, deliveryMethod, contentType, step
+        case variables, products, items, custom, events
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        contentId = try container.decode(String.self, forKey: .contentId)
+        templateSystemName = try container.decodeIfPresent(TemplateSystemName.self, forKey: .templateSystemName)
+        deliveryMethod = try container.decode(DeliveryMethod.self, forKey: .deliveryMethod)
+        contentType = try container.decode(String.self, forKey: .contentType)
+        step = try container.decodeIfPresent(Int.self, forKey: .step)
+        variables = try container.decodeIfPresent(Variables.self, forKey: .variables)
+        products = try container.decodeIfPresent(Products.self, forKey: .products)
+        custom = try container.decodeIfPresent(CustomModel.self, forKey: .custom)
+        events = try container.decodeIfPresent([Event].self, forKey: .events)
+        if !container.contains(.items) {
+            items = nil
+        } else if try container.decodeNil(forKey: .items) {
+            items = nil
+        } else {
+            items = Item.decodeList(from: container, forKey: .items)
+        }
+    }
+
     /// Raw `variables` object of this content, including keys with no typed
     /// counterpart in `Variables`. Empty when the content has no variables.
     public var rawVariables: [String: JSONValue] {

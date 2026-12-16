@@ -11,4 +11,13 @@ public struct Campaign: Decodable {
         self.selector = selector
         self.payload = payload
     }
+
+    enum CodingKeys: String, CodingKey { case selector, payload }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        selector = try container.decodeIfPresent(String.self, forKey: .selector)
+        payload = try container.decodeValidArray(CampaignVariation.self, forKey: .payload, unit: "variation")
+    }
+
 }

@@ -11,7 +11,13 @@ struct CampaignIdsResponse: Codable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         user = try container.decodeIfPresent(User.self, forKey: .user)
-        campaigns = try container.decodeIfPresent([CampaignId].self, forKey: .campaigns) ?? []
+        if !container.contains(.campaigns) {
+            campaigns = []
+        } else if try container.decodeNil(forKey: .campaigns) {
+            campaigns = []
+        } else {
+            campaigns = try container.decodeValidArray(CampaignId.self, forKey: .campaigns, unit: "campaign ID")
+        }
     }
 }
 

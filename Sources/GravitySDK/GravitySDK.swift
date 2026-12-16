@@ -1116,17 +1116,14 @@ public class GravitySDK {
                 continue
             }
 
-            let sortedContents = payload.contents.sorted { lhs, rhs in
-                switch (lhs.step, rhs.step) {
-                case let (lStep?, rStep?): return lStep < rStep
-                case (nil, nil): return false
-                case (nil, _): return true
-                case (_, nil): return false
-                }
-            }
-            guard let content = sortedContents.first else {
+            // Automatic campaigns open at the root, never at a later step left after decoding.
+            guard let content = payload.contents.first(where: { $0.step == nil }) else {
                 continue
             }
+
+            // Only automatic campaigns accepted at the root emit load notifications.
+            await sendContentLoaded(result)
+            guard repository.sessionManager.isCurrent(identityGeneration) else { continue }
 
             guard let elements = content.variables?.elements,
                 !elements.isEmpty
@@ -1360,12 +1357,13 @@ public class GravitySDK {
         identityGeneration: UInt64
     ) async -> ContentResponse? {
         await fetchCampaignContent(campaignId, pageContext, requestUser: requestUser,
-                                   identityGeneration: identityGeneration, rules: nil, presentation: true)
+                                   identityGeneration: identityGeneration, rules: nil, presentation: true,
+                                   notifyContentLoaded: false)
     }
 
     private func fetchCampaignContent(
         _ campaignId: String, _ pageContext: PageContext, requestUser: User?,
-        identityGeneration: UInt64, rules: [RtRule]?, presentation: Bool
+        identityGeneration: UInt64, rules: [RtRule]?, presentation: Bool, notifyContentLoaded: Bool = true
     ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
         let config = SdkConfiguration.shared.snapshot
@@ -1373,7 +1371,7 @@ public class GravitySDK {
             contentSettings: config.contentSettings, customerUser: requestUser, pageContext: pageContext,
             identityGeneration: identityGeneration, rules: rules, presentation: presentation, configuration: repository.configuration(for: self)),
             repository.sessionManager.isCurrent(identityGeneration) else { return nil }
-        await sendContentLoaded(response)
+        if notifyContentLoaded { await sendContentLoaded(response) }
         return repository.sessionManager.isCurrent(identityGeneration) ? response : nil
     }
 

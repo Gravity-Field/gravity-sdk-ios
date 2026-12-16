@@ -19,6 +19,12 @@ public struct ContentResponse: Decodable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         user = try container.decodeIfPresent(User.self, forKey: .user)
-        data = try container.decodeIfPresent([Campaign].self, forKey: .data) ?? []
+        if !container.contains(.data) {
+            data = []
+        } else if try container.decodeNil(forKey: .data) {
+            data = []
+        } else {
+            data = try container.decodeValidArray(Campaign.self, forKey: .data, unit: "campaign")
+        }
     }
 }

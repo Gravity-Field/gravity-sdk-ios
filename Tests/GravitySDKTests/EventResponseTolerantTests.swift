@@ -102,9 +102,8 @@ final class EventResponseTolerantTests: XCTestCase {
         await sdk.offlineEventQueue.stop()
     }
 
-    /// The answer is read whole, as in 1.3.1: one broken campaign gives no campaigns, and an
-    /// anonymous event takes no identity from it; the session it was opening is released.
-    func testOnlineAnswerWithBrokenCampaignTakesNoIdentityAndReleasesTheSession() async throws {
+    /// A wrong campaigns shape still rejects the response and its identity; the session is released.
+    func testOnlineAnswerWithWrongCampaignsShapeTakesNoIdentityAndReleasesTheSession() async throws {
         let saved = UserDefaults.standard.string(forKey: "gravity_user_id")
         defer { UserDefaults.standard.set(saved, forKey: "gravity_user_id") }
         let fixture = TemporarySDKFixture()
@@ -114,7 +113,7 @@ final class EventResponseTolerantTests: XCTestCase {
         let sdk = await reportingSDK(fixture, server: server)
         defer { sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: nil) }
         try await sdk.resetUser()
-        let broken = #"{"user":{"uid":"broken-uid","ses":"broken-ses"},"campaigns":[{"campaignId":"good"},{"trigger":"t"}]}"#
+        let broken = #"{"user":{"uid":"broken-uid","ses":"broken-ses"},"campaigns":{"campaignId":"bad-shape"}}"#
         server.setResponseHandler { request in
             request.path == "/error" ? .init(json: [:]) : .init(json: [:], rawBody: Data(broken.utf8))
         }
@@ -138,7 +137,28 @@ final class EventResponseTolerantTests: XCTestCase {
         let reports = server.recorded.filter { $0.path == "/error" }
         XCTAssertEqual(reports.map { $0.body["message"] as? String }, [warning])
         XCTAssertEqual(reports.first?.body["extra"] as? [String: String],
-                       ["length": String(broken.utf8.count), "error": "DecodingError.keyNotFound"])
+                       ["length": String(broken.utf8.count), "error": "DecodingError.typeMismatch"])
+        await sdk.offlineEventQueue.stop()
+    }
+
+    func testOnlinePartlyBrokenCampaignAnswerAdoptsValidIdentity() async throws {
+        let saved = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(saved, forKey: "gravity_user_id") }
+        let fixture = TemporarySDKFixture()
+        let server = try RecordingServer(); try await server.start()
+        defer { server.stop() }
+        let sdk = await reportingSDK(fixture, server: server)
+        defer { sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: nil) }
+        try await sdk.resetUser()
+        server.setResponseHandler { _ in .init(json: ["user": ["uid": "valid-uid", "ses": "valid-session"],
+            "campaigns": [["campaignId": "good"], ["trigger": "broken"]]]) }
+        let response = await GravityRepository.instance.event(events: [CustomEvent(type: "a", name: "a")], raisedAt: Date(),
+            pageContext: page, options: Options(), customerUser: nil)
+        XCTAssertEqual(response?.campaigns.map(\.campaignId), ["good"])
+        let user = GravityRepository.instance.sessionManager.snapshot(customUser: nil).user
+        XCTAssertEqual(user.uid, "valid-uid")
+        XCTAssertEqual(user.ses, "valid-session")
+        XCTAssertFalse(server.recorded.contains { $0.path == "/error" })
         await sdk.offlineEventQueue.stop()
     }
 
@@ -214,6 +234,14 @@ extension EventResponseTolerantTests {
         XCTAssertEqual(result.reports, [.unreadableResponse(length: 6, error: "DecodingError.dataCorrupted")])
     }
 
+    func testDeferredMalformedCampaignSiblingsAreDeliveredWithoutUnreadableReport() async throws {
+        let result = try await deliverOne(answer: .init(json: ["campaigns": [
+            ["campaignId": "before"], ["trigger": "SECRET"], 42, ["campaignId": "after"]
+        ]]))
+        XCTAssertEqual(result.pending, 0)
+        XCTAssertEqual(result.reports, [], "Malformed entries are local skips, not unreadable responses")
+    }
+
     func testDeferredNonObjectJSON2xxIsDelivered() async throws {
         let result = try await deliverOne(answer: .init(json: [:], rawBody: Data("[]".utf8)))
         XCTAssertEqual(result.pending, 0)
@@ -257,7 +285,7 @@ extension EventResponseTolerantTests {
     }
 
     /// An anonymous queued event that binds the device user takes no identity from an answer
-    /// it cannot read whole (here one broken campaign next to a user); the lease is released.
+    /// it cannot read whole (here a wrong campaigns shape next to a user); the lease is released.
     func testDeferredUnreadableAnswerTakesNoIdentity() async throws {
         let saved = UserDefaults.standard.string(forKey: "gravity_user_id")
         defer { UserDefaults.standard.set(saved, forKey: "gravity_user_id") }
@@ -274,7 +302,7 @@ extension EventResponseTolerantTests {
         _ = await GravityRepository.instance.visit(pageContext: page, options: Options(), customerUser: nil)
         let sessions = GravityRepository.instance.sessionManager
         XCTAssertEqual(sessions.snapshot(customUser: nil).user.ses, "device-session")
-        let broken = #"{"user":{"uid":"device-uid","ses":"server-new-session"},"campaigns":[{"trigger":"t"}]}"#
+        let broken = #"{"user":{"uid":"device-uid","ses":"server-new-session"},"campaigns":{"trigger":"t"}}"#
         server.setResponseHandler { _ in .init(json: [:], rawBody: Data(broken.utf8)) }
         let sink = QueueReportSink()
         let queue = deferredQueue(fixture, sink: sink)
@@ -285,13 +313,20 @@ extension EventResponseTolerantTests {
         XCTAssertEqual(sessions.snapshot(customUser: nil).user.ses, "device-session")
         let pending = await queue.pendingCount()
         XCTAssertEqual(pending, 0)
-        XCTAssertEqual(sink.reports, [.unreadableResponse(length: broken.utf8.count, error: "DecodingError.keyNotFound")])
-        // Control: the same answer read whole is adopted, and the lease was released.
-        let readable = #"{"user":{"uid":"device-uid","ses":"server-new-session"},"campaigns":[]}"#
-        server.setResponseHandler { _ in .init(json: [:], rawBody: Data(readable.utf8)) }
+        XCTAssertEqual(sink.reports, [.unreadableResponse(length: broken.utf8.count, error: "DecodingError.typeMismatch")])
+        // A partially broken campaigns list is readable and adopts its valid session.
+        let partlyBroken = #"{"user":{"uid":"device-uid","ses":"server-new-session"},"campaigns":[{"campaignId":"good"},{"trigger":"broken"}]}"#
+        server.setResponseHandler { _ in .init(json: [:], rawBody: Data(partlyBroken.utf8)) }
         try await enqueue(queue, user: "{}")
         await queue.flush()
         XCTAssertEqual(sessions.snapshot(customUser: nil).user.ses, "server-new-session")
+        XCTAssertEqual(sink.reports.count, 1, "Only the wrong top-level shape is unreadable")
+        // Control: a fully readable answer is adopted too, and the lease was released.
+        let readable = #"{"user":{"uid":"device-uid","ses":"server-final-session"},"campaigns":[]}"#
+        server.setResponseHandler { _ in .init(json: [:], rawBody: Data(readable.utf8)) }
+        try await enqueue(queue, user: "{}")
+        await queue.flush()
+        XCTAssertEqual(sessions.snapshot(customUser: nil).user.ses, "server-final-session")
         await queue.stop()
     }
 }

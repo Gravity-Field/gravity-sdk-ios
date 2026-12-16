@@ -732,8 +732,8 @@ internal class GravityRepository {
         return delivery
     }
 
-    /// The answer to a delivered `/event` (any 2xx, whatever its `Content-Type`), read whole as
-    /// in 1.3.1: one campaign that cannot be read makes the whole answer unreadable. Nil when
+    /// The answer to a delivered `/event` (any 2xx, whatever its `Content-Type`). Malformed
+    /// campaign entries are skipped locally; valid campaigns and user/session remain readable. Nil when
     /// the body is empty or blank (a 204), without a report, or when it cannot be read (not
     /// JSON, not an object, a field of the wrong type), with a `.unreadableResponse` warning
     /// at most once per launch; an undelivered warning may repeat. It carries only the body's

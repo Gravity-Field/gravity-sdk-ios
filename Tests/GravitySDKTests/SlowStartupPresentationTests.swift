@@ -42,7 +42,7 @@ final class SlowStartupPresentationTests: XCTestCase {
         defer { server.stop() }
         server.reset(campaigns: [["campaignId": "first", "priority": 1]], content: [["payload": [[
             "campaignId": "first", "experienceId": "e", "variationId": "v", "decisionId": "d",
-            "contents": [["contentId": "new-event", "deliveryMethod": "modal", "contentType": "test", "step": 0,
+            "contents": [["contentId": "new-event", "deliveryMethod": "modal", "contentType": "test",
                           "variables": ["elements": [["type": "text", "text": "Cold start"]]]]]
         ]]]])
         sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)

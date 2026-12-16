@@ -20,4 +20,17 @@ public struct CampaignVariation: Decodable {
         self.decisionId = decisionId
         self.contents = contents
     }
+
+    enum CodingKeys: String, CodingKey {
+        case campaignId, experienceId, variationId, decisionId, contents
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        campaignId = try container.decode(String.self, forKey: .campaignId)
+        experienceId = try container.decode(String.self, forKey: .experienceId)
+        variationId = try container.decode(String.self, forKey: .variationId)
+        decisionId = try container.decode(String.self, forKey: .decisionId)
+        contents = try container.decodeValidArray(CampaignContent.self, forKey: .contents, unit: "content")
+    }
 }
