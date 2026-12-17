@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Keep form answers safe from unknown-action buttons until submission, then allow thank-you windows to close.
 - Register for push notifications after permission is granted.
 - Reload UIKit inline placements when their selector changes.
 - Honor button dismissal for unknown and snackbar submit actions without sending extra tracking.

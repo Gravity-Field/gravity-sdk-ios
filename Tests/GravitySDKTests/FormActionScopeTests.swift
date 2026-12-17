@@ -13,7 +13,7 @@ final class FormActionScopeTests: XCTestCase {
                     let content = CampaignContent(contentId: "c", deliveryMethod: method, contentType: "native", step: nil,
                                                   variables: Variables(elements: isForm ? [field] : []))
                     let campaign = Campaign()
-                    let opening = FormOpening(session: FormSession(hasFormElements: true), content: content,
+                    let opening = FormOpening(session: FormSession(hasFormElements: isForm), content: content,
                                               binding: content, campaign: campaign)
                     var dismissals = 0
                     sdk.onClickHandler(onClickModel: OnClickModel(action: .unknown("future-action"), closeOnClick: closeOnClick),

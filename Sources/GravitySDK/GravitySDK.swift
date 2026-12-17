@@ -1511,6 +1511,7 @@ public class GravitySDK {
         if hostForms, let form, (containsForms || form.session.hasFormElements),
            form.controller?.presentingViewController == nil { return false }
         if containsForms { form?.session.enableForms() }
+        if hostForms { form?.session.didShow(elements: content.variables?.elements ?? []) }
         return true
     }
 
@@ -1930,7 +1931,12 @@ public class GravitySDK {
             Task { @MainActor in await self.submitForm(parsed, opening: formOpening) }
             return
         }
-        if case .unknown = action, formOpening?.session.hasFormElements == true,
+        if case .unknown = action, [.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod),
+           formOpening?.session.blocksUnknownAction(elements: content.variables?.elements ?? []) == true {
+            return
+        }
+        if case .unknown = action, ![.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod),
+           formOpening?.session.hasFormElements == true,
            content.variables?.elements?.contains(where: { $0.formInput != nil || $0.onClick?.action == .submitForm }) == true {
             return
         }
@@ -2368,6 +2374,9 @@ extension GravitySDK {
             GravityLogger.i(prefix: "Form", "Warning: form step destination rejected after source removal")
         }
         _ = session.completeTransition(transition, destination: transferred ? destination : nil)
+        if transferred {
+            session.acceptSubmission(destinationElements: prepared.deliveryMethod == .snackBar ? nil : prepared.variables?.elements ?? [])
+        }
     }
 }
 

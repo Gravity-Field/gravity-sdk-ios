@@ -67,6 +67,25 @@ final class FormSessionTests: XCTestCase {
         XCTAssertEqual(second.effects.first?.kind, .openStep)
         XCTAssertNil(second.event.customProps?["submitted"])
     }
+    func testNoneEffectsAcceptBeforeInputsBecomeEditableAndAnImmediateEditRestoresProtection() async throws {
+        let field = try element(["type": "text-input", "attributeName": "answer"])
+        let session = FormSession(hasFormElements: true)
+        session.setValue(.string("sent"), for: "answer")
+        let submission = try XCTUnwrap(session.beginSubmission(action: try action([["effect": "none"]]),
+            elements: [field], variation: nil))
+        await session.executeEffects(submission) { _ in }
+        XCTAssertFalse(session.isSubmitting)
+        XCTAssertFalse(session.blocksUnknownAction(elements: []), "Acceptance must already be recorded when editing resumes")
+        session.setValue(.string("unsent"), for: "answer")
+        XCTAssertTrue(session.blocksUnknownAction(elements: []))
+        let failedStep = try XCTUnwrap(session.beginSubmission(action: try action([["effect": "open_step", "step": 99]]),
+            elements: [field], variation: nil))
+        await session.executeEffects(failedStep) { _ in }
+        XCTAssertFalse(session.isSubmitting)
+        XCTAssertTrue(session.blocksUnknownAction(elements: []), "A failed step must not count as accepted")
+        session.setValue(.string("still editable"), for: "answer")
+        XCTAssertEqual(session.state["answer"], .string("still editable"))
+    }
     func testMultipleOrdinaryTransitionsTransferOneSharedOwnerWithoutPrematureFinish() throws {
         let session = FormSession()
         session.setValue(.string("survives"), for: "text")

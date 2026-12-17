@@ -11,6 +11,7 @@ final class FormSession: ObservableObject {
     let objectWillChange = ObservableObjectPublisher()
     let pageContext: PageContext
     private var containsForms: Bool
+    private var acceptedSubmission = false
     var hasFormElements: Bool { scoped { containsForms } }
     private let lock = NSRecursiveLock()
     private var values: [String: JSONValue] = [:]
@@ -24,6 +25,24 @@ final class FormSession: ObservableObject {
     private let valid: () -> Bool
     var currentOwner: UUID { scoped { owner } }
     func enableForms() { scoped { containsForms = true } }
+    private func containsFormElements(_ elements: [Element]) -> Bool {
+        elements.contains { $0.formInput != nil || $0.onClick?.action == .submitForm }
+    }
+    func didShow(elements: [Element]) {
+        scoped {
+            // Input-free steps retain the result of the preceding form.
+            if containsFormElements(elements) { acceptedSubmission = false }
+        }
+    }
+    func acceptSubmission(destinationElements: [Element]? = nil) {
+        scoped {
+            guard !finished, valid() else { return }
+            acceptedSubmission = destinationElements.map { !containsFormElements($0) } ?? true
+        }
+    }
+    func blocksUnknownAction(elements: [Element]) -> Bool {
+        scoped { containsForms && (!acceptedSubmission || containsFormElements(elements)) }
+    }
     func owns(_ token: UUID) -> Bool { scoped { owner == token && !finished && valid() } }
     func isTransferring(owner token: UUID) -> Bool { scoped { pending.values.contains { $0.owner == token } } }
     func beginTransition(owner token: UUID, exclusive: Bool = false) -> UUID? {
@@ -44,7 +63,7 @@ final class FormSession: ObservableObject {
             }
             if transition.closed && owner == transition.owner && !pending.values.contains(where: { $0.owner == owner })
             {
-                _ = finish(.dismiss)
+                _ = finish(acceptedSubmission ? .submitted : .dismiss)
             }
             return false
         }
@@ -54,7 +73,7 @@ final class FormSession: ObservableObject {
             guard owner == token else { return }
             let transfers = pending.filter { $0.value.owner == token }
             if transfers.isEmpty {
-                _ = finish(.dismiss)
+                _ = finish(acceptedSubmission ? .submitted : .dismiss)
             } else {
                 for (id, transition) in transfers { pending[id] = (transition.owner, true) }
             }
@@ -79,6 +98,7 @@ final class FormSession: ObservableObject {
     func setValue(_ value: JSONValue, for attribute: String) {
         scoped {
             guard !submitting, !finished, valid(), attribute != "submitted" else { return }
+            if values[attribute] != value { acceptedSubmission = false }
             notify()
             values[attribute] = value
         }
@@ -121,7 +141,7 @@ final class FormSession: ObservableObject {
         }
     }
     internal func executeEffects(_ submission: Submission, perform: (FormEffect) async throws -> Void) async {
-        defer { endSubmit() }
+        defer { endSubmit(acceptingSubmission: submission.effects.allSatisfy { $0.kind == .none }) }
         for effect in submission.effects {
             guard !isFinished else { return }
             do { try await perform(effect) } catch {
@@ -131,8 +151,10 @@ final class FormSession: ObservableObject {
             if effect.kind != .none { return }
         }
     }
-    func endSubmit() {
+    func endSubmit(acceptingSubmission: Bool = false) {
         scoped {
+            // Commit acceptance before an input can become editable again.
+            if acceptingSubmission, !finished, valid() { acceptedSubmission = true }
             notify()
             submitting = false
         }

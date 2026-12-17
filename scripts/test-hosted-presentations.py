@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build an isolated app host and run real UIKit presentation regressions.
-Usage: python3 scripts/test-hosted-presentations.py SIMULATOR_UUID OUTPUT_DIR [all|steps|cancellation|impressions|single|tooltip|canonical]
+Usage: python3 scripts/test-hosted-presentations.py SIMULATOR_UUID OUTPUT_DIR [all|steps|cancellation|impressions|single|tooltip|canonical|form-unknown]
 The supplied simulator must already be booted. Nothing outside loopback is allowed.
 """
 import json
@@ -30,7 +30,8 @@ shutil.copy(repo / 'Tests/GravitySDKTests/Fixtures/tooltip-decisions.json', sour
 shutil.copy(repo / 'Tests/GravitySDKTests/RecordingServer.swift', source)
 for name in ['TooltipDecisionFixtureTests.swift', 'TooltipDecisionPipelineTests.swift', 'TemporarySDKFixture.swift']:
     shutil.copy(repo / 'Tests/GravitySDKTests' / name, source)
-shutil.copy(repo / 'CHANGELOG.md', source)
+if mode != 'form-unknown':
+    shutil.copy(repo / 'CHANGELOG.md', source)
 shutil.copy(repo / 'Tests/NetworkTestGuard/NetworkTestGuard.m', source)
 shutil.copy(repo / 'Tests/NetworkTestGuard/include/NetworkTestGuard.h', source)
 (source / 'Info.plist').write_text('''<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict></dict></plist>''')

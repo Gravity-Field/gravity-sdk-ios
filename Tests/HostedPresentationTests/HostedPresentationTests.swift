@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import SwiftUI
 import UIKit
 @testable import GravitySDK
@@ -475,6 +476,184 @@ import UIKit
         await cleanup(root, sdk)
     }
 
+    static func unknownFormActions(_ root: UIViewController, _ server: RecordingServer, method: DeliveryMethod) async throws {
+        cases += 1
+        prefix = "form-unknown-\(method)-"
+        let fixture = TemporarySDKFixture()
+        var submissions = 0
+        var closes = 0
+        var rejectedStep: Int?
+        let sdk = GravitySDK(apiKey: "test", section: "test", gravityEventCallback: {
+            if $0 is ContentCloseEvent { closes += 1 }
+        }, productViewBuilder: nil, productFilter: nil, uiSettings: nil,
+            inAppPreparation: InAppPreparation { content, _ in content.step == rejectedStep ? nil : content },
+            visibleImpressionStore: VisibleImpressionStore(fileURL: fixture.root.appendingPathComponent("visible.json")),
+            formEventSchedule: { _ in submissions += 1 })
+        fixture.initialize(sdk)
+        let field = try FormDecoding.decode(Element.self, from: Data(#"{"type":"text-input","attributeName":"answer","required":true}"#.utf8))
+        let contents = (0...4).map { number in
+            CampaignContent(contentId: prefix + String(number), deliveryMethod: method, contentType: "native", step: number,
+                variables: Variables(frameUI: FrameUI(container: Container()),
+                    elements: [1, 3].contains(number) ? [field] : [Element(type: .text, text: "Thank you")],
+                    onClose: ContentActionModel(action: .close)),
+                events: [Event(type: .close, urls: [server.url + "/close/" + prefix]),
+                    Event(type: .unknown("future"), urls: [server.url + "/unknown/" + prefix])])
+        }
+        let campaign = Campaign(payload: [CampaignVariation(campaignId: "c", experienceId: "e", variationId: "v", decisionId: "d", contents: contents)])
+        func opening() -> FormOpening? {
+            if let host = root.presentedViewController as? UIHostingController<GravityModalContent> { return host.rootView.formOpening }
+            if let host = root.presentedViewController as? UIHostingController<GravityBottomSheetContent> { return host.rootView.formOpening }
+            if let host = root.presentedViewController as? UIHostingController<GravityFullScreenContent> { return host.rootView.formOpening }
+            return nil
+        }
+        func go(_ step: Int) async {
+            guard let controller = root.presentedViewController else { check(false, prefix + "missing source"); return }
+            click(controller, OnClickModel(action: .openStep, step: step, closeOnClick: false))
+            check(await wait { opening()?.content.step == step }, prefix + "ordinary step \(step)")
+            await pause(0.4)
+        }
+        func protect() async {
+            guard let controller = root.presentedViewController, let form = opening() else { check(false, prefix + "missing protected form"); return }
+            let answers = form.session.state
+            click(controller, OnClickModel(action: .unknown("future")))
+            await pause(0.1)
+            check(root.presentedViewController === controller && form.presentation?.isOpen == true,
+                prefix + "unknown tap stays on step \(form.content.step ?? -1)")
+            check(form.session.state == answers, prefix + "answers survive")
+        }
+        func submit(_ target: Int) async throws {
+            guard let controller = root.presentedViewController else { check(false, prefix + "missing submit source"); return }
+            let data = try JSONSerialization.data(withJSONObject: ["action": "submit_form", "event": ["type": "survey", "name": "Survey"],
+                "default": ["do": [["effect": "open_step", "step": target]]]])
+            click(controller, try FormDecoding.decode(OnClickModel.self, from: data))
+            await pause(0.2)
+        }
+        for showing in 0..<2 {
+            server.reset()
+            check(sdk.showBackendContent(root, contents[0], campaign), prefix + "show \(showing)")
+            await pause(0.6)
+            check(opening()?.session.state.isEmpty == true, prefix + "fresh answers")
+            await protect()
+            guard opening()?.presentation?.isOpen == true else { await cleanup(root, sdk); return }
+            await go(1)
+            try await submit(2)
+            check(opening()?.content.step == 1, prefix + "invalid submit stays editable")
+            opening()?.session.setValue(.string("saved"), for: "answer")
+            await go(2)
+            await protect()
+            await go(1)
+            try await submit(99)
+            await go(2)
+            await protect()
+            await go(1)
+            rejectedStep = 2
+            try await submit(2)
+            check(opening()?.content.step == 1, prefix + "rejected destination stays editable")
+            opening()?.session.setValue(.string("edited after rejection"), for: "answer")
+            rejectedStep = nil
+            await go(2)
+            await protect()
+            await go(1)
+            try await submit(2)
+            check(await wait { opening()?.content.step == 2 }, prefix + "accepted submit reaches thank you")
+            await pause(0.4)
+            await go(3)
+            await protect()
+            await go(4)
+            await protect()
+            await go(3)
+            try await submit(4)
+            check(await wait { opening()?.content.step == 4 }, prefix + "second submit reaches thank you")
+            await pause(0.4)
+            let form = opening()
+            if let controller = root.presentedViewController {
+                click(controller, OnClickModel(action: .unknown("future"), closeOnClick: false))
+                check(form?.presentation?.isOpen == true, prefix + "closeOnClick false stays")
+                click(controller, OnClickModel(action: .unknown("future")))
+                click(controller, OnClickModel(action: .unknown("future")))
+            }
+            check(await wait { root.presentedViewController == nil }, prefix + "thank you closes")
+            _ = await server.waitFor(2, timeout: 0.2)
+            check(closes == showing + 1, prefix + "one normal close")
+            check(form?.session.finishReason == .submitted, prefix + "no abandonment")
+            check(server.recorded.map(\.path) == ["/close/" + prefix], prefix + "only close tracking: \(server.recorded.map(\.path))")
+        }
+        for (index, edit) in [false, true].enumerated() {
+            server.reset()
+            check(sdk.showBackendContent(root, contents[1], campaign), prefix + "show none edit=\(edit)")
+            await pause(0.6)
+            opening()?.session.setValue(.string("sent"), for: "answer")
+            let action = try FormDecoding.decode(OnClickModel.self, from: Data(#"{"action":"submit_form","event":{"type":"survey","name":"Survey"},"default":{"do":[{"effect":"none"}]}}"#.utf8))
+            if let controller = root.presentedViewController { click(controller, action) }
+            await pause(0.1)
+            await protect()
+            opening()?.session.setValue(.string(edit ? "unsent" : "sent"), for: "answer")
+            await go(2)
+            if edit {
+                await protect()
+                await go(1)
+                if let controller = root.presentedViewController { click(controller, action) }
+                await pause(0.1)
+                await go(2)
+            }
+            let form = opening()
+            if let controller = root.presentedViewController { click(controller, OnClickModel(action: .unknown("future"))) }
+            check(await wait { root.presentedViewController == nil }, prefix + "none thank you closes edit=\(edit)")
+            check(await wait { closes == index + 3 && form?.session.finishReason == .submitted }, prefix + "none submitted close")
+            _ = await server.waitFor(2, timeout: 0.2)
+            check(server.recorded.map(\.path) == ["/close/" + prefix], prefix + "none only close tracking")
+        }
+        check(submissions == 11, prefix + "accepted submits only, no extra submit on unknown taps")
+        let submitNone = try FormDecoding.decode(OnClickModel.self, from: Data(#"{"action":"submit_form","event":{"type":"survey","name":"Survey"},"default":{"do":[{"effect":"none"}]}}"#.utf8))
+        check(sdk.showBackendContent(root, contents[1], campaign), prefix + "show immediate edit")
+        await pause(0.6)
+        if let form = opening(), let controller = root.presentedViewController {
+            let session = form.session
+            session.setValue(.string("sent"), for: "answer")
+            await pause(0.1)
+            var edited = false
+            let observer = session.objectWillChange.sink {
+                if !edited, !session.isSubmitting, session.state["submitted"] != nil {
+                    session.setValue(.string("unsent"), for: "answer")
+                    edited = session.state["answer"] == .string("unsent")
+                }
+            }
+            click(controller, submitNone)
+            check(await wait { edited }, prefix + "edit as soon as inputs become editable")
+            observer.cancel()
+            await go(2)
+            await protect()
+            check(session.state["answer"] == .string("unsent"), prefix + "immediate edit survives")
+        } else { check(false, prefix + "missing immediate edit form") }
+        await cleanup(root, sdk)
+        for withSubmit in [false, true] {
+            server.reset()
+            let snack = CampaignContent(contentId: prefix + "snack", templateSystemName: .snackbar1,
+                deliveryMethod: .snackBar, contentType: "native", step: 7,
+                variables: Variables(frameUI: FrameUI(container: Container()),
+                    elements: [Element(type: .text, text: "Saved")] + (withSubmit ? [Element(type: .button, text: "Send", onClick: submitNone)] : [])))
+            let throughSnackbar = Campaign(payload: [CampaignVariation(campaignId: "c", experienceId: "e",
+                variationId: "v", decisionId: "d", contents: contents + [snack])])
+            check(sdk.showBackendContent(root, contents[1], throughSnackbar), prefix + "show snackbar route submit=\(withSubmit)")
+            await pause(0.6)
+            opening()?.session.setValue(.string("sent"), for: "answer")
+            try await submit(7)
+            await pause(0.6)
+            if let snackbar = root.children.first(where: { $0 is UIHostingController<GravitySnackbarContent> }) {
+                click(snackbar, OnClickModel(action: .openStep, step: 2, closeOnClick: true))
+                check(await wait { opening()?.content.step == 2 }, prefix + "snackbar reaches input-free window")
+                await pause(0.4)
+                if let controller = root.presentedViewController { click(controller, OnClickModel(action: .unknown("future"))) }
+                check(await wait { root.presentedViewController == nil }, prefix + "unknown closes after snackbar submit=\(withSubmit)")
+                _ = await server.waitFor(2, timeout: 0.2)
+                check(server.recorded.map(\.path) == ["/close/" + prefix], prefix + "snackbar route only close tracking")
+            } else { check(false, prefix + "missing snackbar") }
+            await cleanup(root, sdk)
+        }
+        check(submissions == 14, prefix + "review paths add exactly three accepted submits")
+        await cleanup(root, sdk)
+    }
+
     static func run() async {
         guard !started else { return }; started = true
         let previousConfiguration = SdkConfiguration.shared.snapshot
@@ -486,13 +665,19 @@ import UIKit
         do { try await server.start() } catch { return }
         defer { server.stop() }
         let mode = ProcessInfo.processInfo.environment["HOSTED_TEST_MODE"] ?? "all"
+        if mode == "form-unknown" || mode == "all" {
+            for method in methods {
+                do { try await unknownFormActions(root, server, method: method) }
+                catch { check(false, "Unknown form action runner: \(error)") }
+            }
+        }
         #if CANONICAL_HOSTED
         if mode == "canonical" || mode == "all" {
             do { try await TooltipDecisionPipelineTests().runCanonicalVectors(); cases += 119 }
             catch { check(false, "Canonical runner: \(error)") }
         }
         #endif
-        if mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
+        if mode != "form-unknown" && mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for from in methods {
                 for to in methods + [.snackBar] {
                     await step(root, server, from: from, to: to, close: true)
@@ -500,7 +685,7 @@ import UIKit
                 }
             }
         }
-        if mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
+        if mode != "form-unknown" && mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for reason in ["user", "invalidation", "background"] { await cancellation(root, server, reason: reason) }
         }
         if mode == "all" || mode == "impressions" {
