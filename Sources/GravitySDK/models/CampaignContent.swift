@@ -71,26 +71,3 @@ public struct CampaignContent: Decodable {
         variables?.raw ?? [:]
     }
 }
-
-extension Array where Element == CampaignContent {
-    func firstByStep() -> CampaignContent? {
-        let lowestStep = filter { $0.step != nil }
-            .min { ($0.step ?? 0) < ($1.step ?? 0) }
-        return lowestStep ?? first
-    }
-
-    func firstByStepNullsFirst() -> CampaignContent? {
-        min { lhs, rhs in
-            switch (lhs.step, rhs.step) {
-            case (nil, nil):
-                return false
-            case (nil, _):
-                return true
-            case (_, nil):
-                return false
-            case let (lhsStep?, rhsStep?):
-                return lhsStep < rhsStep
-            }
-        }
-    }
-}

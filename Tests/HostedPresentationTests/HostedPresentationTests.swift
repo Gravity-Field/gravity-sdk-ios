@@ -81,10 +81,10 @@ import UIKit
     static func target(_ root: UIViewController, _ method: DeliveryMethod) -> UIViewController? {
         method == .snackBar ? root.children.first(where: { id($0) != nil }) : root.presentedViewController
     }
-    static func sdk(_ server: RecordingServer) -> GravitySDK {
+    static func sdk(_ server: RecordingServer, callback: GravityEventCallback? = nil) -> GravitySDK {
         prefix = UUID().uuidString + "-"
         let store = VisibleImpressionStore(fileURL: directory.appendingPathComponent(UUID().uuidString + ".json"))
-        let sdk = GravitySDK(apiKey: "hosted-test", section: "hosted-test", gravityEventCallback: record,
+        let sdk = GravitySDK(apiKey: "hosted-test", section: "hosted-test", gravityEventCallback: callback ?? record,
             productViewBuilder: nil, productFilter: nil, uiSettings: nil, visibleImpressionStore: store)
         GravitySDK.initialize(sdk)
         sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
@@ -667,6 +667,10 @@ import UIKit
         do { try await server.start() } catch { return }
         defer { server.stop() }
         let mode = ProcessInfo.processInfo.environment["HOSTED_TEST_MODE"] ?? "all"
+        if mode == "inline-root" || mode == "all" {
+            do { try await inlineRoot(root, server) }
+            catch { check(false, "Inline root runner: \(error)") }
+        }
         if mode == "form-unknown" || mode == "all" {
             for method in methods {
                 do { try await unknownFormActions(root, server, method: method) }
@@ -679,7 +683,7 @@ import UIKit
             catch { check(false, "Canonical runner: \(error)") }
         }
         #endif
-        if mode != "form-unknown" && mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
+        if mode != "inline-root" && mode != "form-unknown" && mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for from in methods {
                 for to in methods + [.snackBar] {
                     await step(root, server, from: from, to: to, close: true)
@@ -687,7 +691,7 @@ import UIKit
                 }
             }
         }
-        if mode != "form-unknown" && mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
+        if mode != "inline-root" && mode != "form-unknown" && mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for reason in ["user", "invalidation", "background"] { await cancellation(root, server, reason: reason) }
         }
         if mode == "all" || mode == "impressions" {

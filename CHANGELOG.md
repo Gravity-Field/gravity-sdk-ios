@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Show only the first unnumbered content in inline placements.
 - Keep form answers safe from unknown-action buttons until submission, then allow thank-you windows to close.
 - Register for push notifications after permission is granted.
 - Reload UIKit inline placements when their selector changes.

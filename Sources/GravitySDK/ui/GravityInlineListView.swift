@@ -212,8 +212,7 @@ private struct GravityInlineListContentView: View {
                 }
                 var contentItems: [InlineListViewItem] = []
                 for campaign in result.data {
-                    guard let payload = campaign.payload.first,
-                          let content = payload.contents.firstByStepNullsFirst() else { continue }
+                    guard let content = campaign.firstRootContent() else { continue }
                     contentItems.append(InlineListViewItem(campaign: campaign, content: content, pageContext: pageContext))
                 }
                 let maxHeight = contentItems.compactMap {

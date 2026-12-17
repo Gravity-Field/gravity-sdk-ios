@@ -21,3 +21,9 @@ public struct Campaign: Decodable {
     }
 
 }
+
+extension Campaign {
+    func firstRootContent() -> CampaignContent? {
+        payload.lazy.flatMap(\.contents).first { $0.step == nil }
+    }
+}

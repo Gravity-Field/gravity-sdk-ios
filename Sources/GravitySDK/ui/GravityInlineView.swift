@@ -138,7 +138,7 @@ private struct GravityInlineContentView: View {
 
     private var style: Style? {
         guard let campaign = campaign,
-              let content = campaign.payload.first?.contents.firstByStep()
+              let content = campaign.firstRootContent()
         else { return nil }
         return content.variables?.frameUI?.container.style
     }
@@ -156,7 +156,7 @@ private struct GravityInlineContentView: View {
             if isLoading, let loader = loader {
                 loader
             } else if let campaign = campaign,
-               let content = campaign.payload.first?.contents.firstByStep()
+               let content = campaign.firstRootContent()
             {
                 ContentVisibilityTracker(content: content, campaign: campaign, openingId: contentState.openingID,
                                          firstVisible: contentState.markVisible) {
@@ -263,7 +263,7 @@ private struct GravityInlineContentView: View {
                 selector: selector, pageContext: pageContext, rules: rules)
             await MainActor.run {
                 let campaign = result?.data.first
-                let content = campaign?.payload.first?.contents.firstByStep()
+                let content = campaign?.firstRootContent()
                 let backendHeight = content?.variables?.frameUI?.container.style?.size?.height
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
                 if contentState.complete(load, value: campaign, height: height, pageContext: pageContext) {
