@@ -263,7 +263,7 @@ import UIKit
         await cleanup(root, sdk)
     }
 
-    static func contentJSON(_ id: String, _ step: Int, _ method: DeliveryMethod, _ base: String) -> [String: Any] {
+    static func contentJSON(_ id: String, _ step: Int?, _ method: DeliveryMethod, _ base: String) -> [String: Any] {
         let id = prefix + id
         let wire: String
         switch method {
@@ -272,7 +272,7 @@ import UIKit
         case .snackBar: wire = "snackbar"
         default: wire = "modal"
         }
-        return ["contentId": id, "deliveryMethod": wire, "contentType": "native", "step": step,
+        var result: [String: Any] = ["contentId": id, "deliveryMethod": wire, "contentType": "native",
                 "templateSystemName": "snackbar-1",
                 "variables": ["frameUI": ["container": [String: Any](), "params": ["duration": 30]],
                               "elements": [["type": "text", "text": "Single \(id)"]],
@@ -280,6 +280,8 @@ import UIKit
                 "events": [["type": "impression", "urls": [base + "/impression/" + id]],
                            ["type": "visible_impression", "urls": [base + "/visible/" + id]],
                            ["type": "close", "urls": [base + "/close/" + id]]]]
+        if let step { result["step"] = step }
+        return result
     }
 
     /// While an SDK in-app is open, automatic presentation skips any other campaign
@@ -293,8 +295,8 @@ import UIKit
         let sdk = sdk(server)
         let campaignA = prefix + "campaign-a", campaignB = prefix + "campaign-b"
         let contents: [String: [[String: Any]]] = [
-            campaignA: [contentJSON("a", 0, open, server.url)],
-            campaignB: [contentJSON("b", 0, next, server.url)],
+            campaignA: [contentJSON("a", nil, open, server.url)],
+            campaignB: [contentJSON("b", nil, next, server.url)],
         ]
         let lock = NSLock()
         var chosen = campaignA
@@ -365,9 +367,9 @@ import UIKit
         let sdk = sdk(server)
         let campaignA = prefix + "campaign-a", campaignB = prefix + "campaign-b", campaignC = prefix + "campaign-c"
         let contents: [String: [[String: Any]]] = [
-            campaignA: [contentJSON("a", 0, .snackBar, server.url)],
-            campaignB: [contentJSON("b", 0, .snackBar, server.url)],
-            campaignC: [contentJSON("c", 0, next, server.url)],
+            campaignA: [contentJSON("a", nil, .snackBar, server.url)],
+            campaignB: [contentJSON("b", nil, .snackBar, server.url)],
+            campaignC: [contentJSON("c", nil, next, server.url)],
         ]
         let lock = NSLock()
         var chosen = campaignA
