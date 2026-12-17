@@ -104,7 +104,7 @@ public class GravitySDK {
         let gate = InAppPresentationGate()
         self.presentationGate = gate
         self.visibleImpressionDelivery = VisibleImpressionDelivery(
-            send: { try await GravityRepository.instance.trackEngagementEvent(urls: [$0], apiKey: apiKey) },
+            send: { try await GravityRepository.instance.trackVisibleImpressionAttempt(url: $0, apiKey: apiKey) },
             retryable: EngagementTransport.isRetryable,
             store: store,
             startsSuspended: true,

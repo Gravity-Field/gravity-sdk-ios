@@ -613,16 +613,20 @@ internal class GravityRepository {
     /// Sends every URL; one URL's failure does not cancel the others. Throws the failure worth
     /// reporting (`ReportPolicy.moreReportable`), so a server failure of one URL is not hidden
     /// behind a network failure of another.
-    func trackEngagementEvent(urls: [String], apiKey: String? = nil) async throws {
+    func trackEngagementEvent(urls: [String], apiKey: String? = nil, retry: EngagementRetry = EngagementRetry()) async throws {
         let transport = EngagementTransport(session: urlSession)
         let headers = ["Content-Type": "application/json", "Authorization": "Bearer \(apiKey ?? GravitySDK.instance.apiKey)"]
+        var seen: Set<String> = []
+        let uniqueURLs = urls.filter { seen.insert($0).inserted }
         let failure: Error? = await withTaskGroup(of: Error?.self) { group in
-            for value in urls {
+            for value in uniqueURLs {
                 group.addTask {
                     do {
-                        try await transport.send(url: value, headers: headers,
-                                                 logRequest: self.logHttpRequest,
-                                                 logResponse: { self.logHttpResponse(response: $0, data: $1, method: "GET") })
+                        try await retry.run {
+                            try await transport.send(url: value, headers: headers,
+                                                     logRequest: self.logHttpRequest,
+                                                     logResponse: { self.logHttpResponse(response: $0, data: $1, method: "GET") })
+                        }
                         return nil
                     } catch { return error }
                 }
@@ -634,6 +638,13 @@ internal class GravityRepository {
             return failure
         }
         if let failure { throw failure }
+    }
+
+    /// VisibleImpressionDelivery owns retries and pacing; each call is one GET only.
+    func trackVisibleImpressionAttempt(url: String, apiKey: String) async throws {
+        let headers = ["Content-Type": "application/json", "Authorization": "Bearer \(apiKey)"]
+        try await EngagementTransport(session: urlSession).send(url: url, headers: headers,
+            logRequest: logHttpRequest, logResponse: { self.logHttpResponse(response: $0, data: $1, method: "GET") })
     }
 
     /// Sends one diagnostic report to sdk-sentry, subject to `ErrorReportLimiter`: at most one

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Retry transient engagement delivery failures without repeating successful URLs.
 - Count grid product impressions when slot IDs are missing.
 - Find open-step destinations across campaign variations.
 - Keep the selected item when tapping content inside an item card.

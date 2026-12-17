@@ -78,8 +78,9 @@ final class SentryReportRulesWireTests: XCTestCase {
             variables: Variables(onImpression: ContentActionModel(action: .impression)),
             events: [Event(type: .impression, urls: [server.url + "/tooltip-impression"])])
         sdk.tooltipImpression(content, Campaign())
-        await fulfillment(of: [logged], timeout: 5)
+        await fulfillment(of: [logged], timeout: 12)
         await settle(reports)
+        XCTAssertGreaterThanOrEqual(server.recorded.filter { $0.path == "/tooltip-impression" }.count, 4)
         XCTAssertEqual(sent(reports, server), [])
     }
 
@@ -302,14 +303,14 @@ final class SentryReportRulesWireTests: XCTestCase {
         }
         defer { GravitySDK.instance.logListener = nil }
         ContentEventService.instance.sendContentLoaded(content("/engagement-lost"), campaign, callbackTrackingEvent: false)
-        await fulfillment(of: [localFailure], timeout: 5)
+        await fulfillment(of: [localFailure], timeout: 12)
         // Positive control: a server failure of the same call is reported.
         ContentEventService.instance.sendContentLoaded(content("/engagement-500"), campaign, callbackTrackingEvent: false)
-        await reports.waitUntil { $0.contains { $0.contains(server.url + "/engagement-500") } }
+        await reports.waitUntil(timeout: 12) { $0.contains { $0.contains(server.url + "/engagement-500") } }
         await settle(reports)
         // URLSession itself may repeat an idempotent GET after a dropped connection.
-        XCTAssertGreaterThanOrEqual(server.recorded.filter { $0.path == "/engagement-lost" }.count, 1)
-        XCTAssertEqual(server.recorded.filter { $0.path == "/engagement-500" }.count, 1)
+        XCTAssertGreaterThanOrEqual(server.recorded.filter { $0.path == "/engagement-lost" }.count, 4)
+        XCTAssertEqual(server.recorded.filter { $0.path == "/engagement-500" }.count, 4)
         let messages = sent(reports, server)
         XCTAssertEqual(messages.count, 1, "\(messages)")
         XCTAssertTrue(messages.first?.hasPrefix("[ContentEvent] Engagement delivery failed: GET") == true, "\(messages)")
