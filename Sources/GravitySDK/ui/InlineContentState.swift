@@ -57,13 +57,15 @@ internal final class InlineContentState<Value>: ObservableObject {
     @Published private(set) var value: Value?
     @Published private(set) var isLoading = true
     @Published private(set) var height: CGFloat?
+    @Published private(set) var openingID: UUID?
     private(set) var pageContext: PageContext?
 
     private let sessions: SessionManager
     private var active: Load?
+    private var pendingTask: Task<Void, Never>?
     private var isMounted = false
     private var completed = false
-    private var pendingContextChange = false
+    private var visibleOpeningID: UUID?
 
     init(sessions: SessionManager = GravityRepository.instance.sessionManager) {
         self.sessions = sessions
@@ -75,20 +77,23 @@ internal final class InlineContentState<Value>: ObservableObject {
         isMounted = false
     }
 
-    /// A new context may retry a finished empty/failed load; remounting alone may not.
-    func pageContextChanged() {
-        if active != nil { pendingContextChange = true }
-        else if value == nil { completed = false }
-    }
+    /// Changed context invalidates rendered content and any pending answer.
+    func pageContextChanged() { clear() }
 
     func begin() -> Load? {
         guard isMounted, !completed else { return nil }
         if let active, sessions.isCurrent(active.generation) { return nil }
+        pendingTask?.cancel()
+        pendingTask = nil
         let load = Load(generation: sessions.generation)
         active = load
-        pendingContextChange = false
         isLoading = true
         return load
+    }
+
+    func attach(_ task: Task<Void, Never>, to load: Load) {
+        guard active == load else { task.cancel(); return }
+        pendingTask = task
     }
 
     /// Returns true when the caller must retry its load for the current identity.
@@ -96,12 +101,12 @@ internal final class InlineContentState<Value>: ObservableObject {
     func complete(_ load: Load, value: Value?, height: CGFloat?, pageContext: PageContext? = nil) -> Bool {
         guard active == load else { return false }
         active = nil
-        let contextChanged = pendingContextChange
-        pendingContextChange = false
-        guard sessions.isCurrent(load.generation), !contextChanged else {
+        pendingTask = nil
+        guard sessions.isCurrent(load.generation) else {
             return isMounted
         }
         completed = true
+        openingID = load.id
         self.pageContext = pageContext
         self.value = value
         self.height = height
@@ -109,10 +114,19 @@ internal final class InlineContentState<Value>: ObservableObject {
         return false
     }
 
+    /// Loaded state owns visibility, even if its rendered tracker is recreated.
+    func markVisible(openingID: UUID?) -> Bool {
+        guard let openingID, completed, value != nil, self.openingID == openingID,
+              visibleOpeningID != openingID else { return false }
+        visibleOpeningID = openingID
+        return true
+    }
+
     func clear() {
         completed = false
-        pendingContextChange = false
         active = nil
+        pendingTask?.cancel()
+        pendingTask = nil
         value = nil
         pageContext = nil
         height = 0

@@ -68,7 +68,8 @@ public struct GravityInlineSwiftUIView: View {
             } else if let campaign = campaign,
                 let content = campaign.payload.first?.contents.firstByStep()
             {
-                ContentVisibilityTracker(content: content, campaign: campaign) {
+                ContentVisibilityTracker(content: content, campaign: campaign, openingId: contentState.openingID,
+                                         firstVisible: contentState.markVisible) {
                     VStack(alignment: horizontalAlignment) {
                         GravityElements(
                             content: content,
@@ -129,6 +130,7 @@ public struct GravityInlineSwiftUIView: View {
                 .onAppear {
                     sendImpression(content: content, campaign: campaign)
                 }
+                .id(contentState.openingID)
             } else {
                 Color.clear
             }
@@ -168,7 +170,7 @@ public struct GravityInlineSwiftUIView: View {
         let rules = pageContextHolder.latestRules ?? self.rules
         let selector = pageContextHolder.latestSelector ?? self.selector
         let loadPageContext = pageContextHolder.latest ?? pageContext
-        Task {
+        let task = Task {
             let result = await sdk.getContentBySelector(
                 selector: selector, pageContext: loadPageContext, rules: rules)
             await MainActor.run {
@@ -181,6 +183,7 @@ public struct GravityInlineSwiftUIView: View {
                 }
             }
         }
+        contentState.attach(task, to: load)
     }
 
     private func sendImpression(content: CampaignContent, campaign: Campaign) {

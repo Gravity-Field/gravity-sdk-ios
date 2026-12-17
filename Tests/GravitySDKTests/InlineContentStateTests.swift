@@ -27,7 +27,27 @@ private final class InlineMemoryStorage: UserIdStorage {
         #expect(state.begin() != nil)
     }
 
-    @Test func newPageContextRetriesEmptyResponseButKeepsRenderedContent() throws {
+    @Test func visibilityBelongsToAcceptedLoadAcrossTrackerRecreation() throws {
+        let state = InlineContentState<String>(sessions: SessionManager(storage: InlineMemoryStorage()))
+        state.appear()
+        let first = try #require(state.begin())
+        state.complete(first, value: "same", height: 100)
+        let firstID = try #require(state.openingID)
+        #expect(state.markVisible(openingID: firstID))
+        state.disappear(); state.appear()
+        #expect(!state.markVisible(openingID: firstID))
+        state.clear()
+        #expect(!state.markVisible(openingID: firstID))
+        let second = try #require(state.begin())
+        state.complete(second, value: "same", height: 100)
+        let secondID = try #require(state.openingID)
+        #expect(firstID != secondID)
+        #expect(!state.markVisible(openingID: firstID))
+        #expect(state.markVisible(openingID: secondID))
+        #expect(!state.markVisible(openingID: secondID))
+    }
+
+    @Test func newPageContextClearsRenderedContent() throws {
         let state = InlineContentState<String>(sessions: SessionManager(storage: InlineMemoryStorage()))
         state.appear()
         let empty = try #require(state.begin())
@@ -36,19 +56,19 @@ private final class InlineMemoryStorage: UserIdStorage {
         let retry = try #require(state.begin())
         state.complete(retry, value: "rendered", height: 80)
         state.pageContextChanged()
-        #expect(state.begin() == nil)
-        #expect(state.value == "rendered")
+        #expect(state.value == nil)
+        #expect(state.height == 0)
+        #expect(state.begin() != nil)
     }
 
     @Test(arguments: [true, false], [true, false])
-    func changedContextDuringLoadWaitsThenRetries(succeeded: Bool, mounted: Bool) throws {
+    func changedContextImmediatelyInvalidatesOldLoad(succeeded: Bool, mounted: Bool) throws {
         let state = InlineContentState<String>(sessions: SessionManager(storage: InlineMemoryStorage()))
         state.appear()
         let old = try #require(state.begin())
         state.pageContextChanged()
-        #expect(state.begin() == nil)
         if !mounted { state.disappear() }
-        #expect(state.complete(old, value: succeeded ? "old-context" : nil, height: 80) == mounted)
+        #expect(!state.complete(old, value: succeeded ? "old-context" : nil, height: 80))
         #expect(state.value == nil)
         if !mounted { #expect(state.begin() == nil); state.appear() }
         let current = try #require(state.begin())

@@ -191,7 +191,7 @@ private struct GravityInlineListContentView: View {
     private func loadContent(pageContext: PageContext, rules: [RtRule]?) {
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
-        Task {
+        let task = Task {
             let result = await sdk.getContentByGroupSelector(
                 groupSelector: groupSelector, pageContext: pageContext, rules: rules)
             await MainActor.run {
@@ -217,6 +217,7 @@ private struct GravityInlineListContentView: View {
                 }
             }
         }
+        contentState.attach(task, to: load)
     }
 
 }
