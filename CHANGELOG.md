@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Request the updated selector when SwiftUI inline content changes.
 - Skip malformed tracking events while keeping usable content and events.
 - Keep waiting visits on their original configuration.
 - Track each inline-list card impression once per list load.

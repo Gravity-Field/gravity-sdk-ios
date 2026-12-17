@@ -275,3 +275,41 @@ final class ChooseRulesTests: XCTestCase {
         }
     }
 }
+
+extension ChooseRulesTests {
+    @MainActor func testSwiftUISelectorContextAndRulesUseChangedValuesWithoutReloadingEqualValues() async throws {
+        try await withServer { _, server in
+            // Empty responses allow page-context retries, preserving main’s loaded-content policy.
+            server.reset()
+            let oldRules = tagRules("old-rule"), newRules = tagRules("new-rule")
+            let oldPage = PageContext(type: .other, data: [], location: "/old")
+            let newPage = PageContext(type: .other, data: [], location: "/new")
+            let hosting = UIHostingController(rootView: GravityInlineSwiftUIView(selector: "old", pageContext: oldPage, rules: oldRules))
+            let window = UIWindow(frame: UIScreen.main.bounds)
+            window.rootViewController = hosting
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true; window.rootViewController = nil }
+            _ = await server.waitFor(1)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            hosting.rootView = GravityInlineSwiftUIView(selector: "new", pageContext: oldPage, rules: oldRules)
+            _ = await server.waitFor(2)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            hosting.rootView = GravityInlineSwiftUIView(selector: "new", pageContext: oldPage, rules: oldRules)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            XCTAssertEqual(server.recorded.count, 2, "equal selector, context and rules must not reload")
+            hosting.rootView = GravityInlineSwiftUIView(selector: "new", pageContext: newPage, rules: oldRules)
+            _ = await server.waitFor(3)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            hosting.rootView = GravityInlineSwiftUIView(selector: "new", pageContext: newPage, rules: newRules)
+            _ = await server.waitFor(4)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            hosting.rootView = GravityInlineSwiftUIView(selector: "new", pageContext: newPage, rules: newRules)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let requests = server.recorded
+            let items = try chooseItems(server)
+            XCTAssertEqual(items.compactMap { $0["selector"] as? String }, ["old", "new", "new", "new"])
+            XCTAssertEqual(requests.map { ($0.body["ctx"] as? [String: Any])?["location"] as? String }, ["/old", "/old", "/new", "/new"])
+            XCTAssertEqual(requests.map(ruleTag), ["old-rule", "old-rule", "old-rule", "new-rule"])
+        }
+    }
+}

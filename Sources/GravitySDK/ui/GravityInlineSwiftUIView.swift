@@ -7,6 +7,7 @@ private final class PresentingViewControllerHolder {
 
 private final class InlinePageContextHolder {
     var latest: PageContext?
+    var latestSelector: String?
     /// Set once rules change; onChange actions see the previous view's properties.
     var latestRules: [RtRule]??
 }
@@ -144,7 +145,8 @@ public struct GravityInlineSwiftUIView: View {
             contentState.pageContextChanged()
             loadContent()
         }
-        .onChange(of: selector) { _ in
+        .onChange(of: selector) { newSelector in
+            pageContextHolder.latestSelector = newSelector
             contentState.clear()
             loadContent()
         }
@@ -164,6 +166,7 @@ public struct GravityInlineSwiftUIView: View {
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
         let rules = pageContextHolder.latestRules ?? self.rules
+        let selector = pageContextHolder.latestSelector ?? self.selector
         let loadPageContext = pageContextHolder.latest ?? pageContext
         Task {
             let result = await sdk.getContentBySelector(
