@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Reload UIKit inline placements when their selector changes.
 - Honor button dismissal for unknown and snackbar submit actions without sending extra tracking.
 - Retry transient engagement delivery failures without repeating successful URLs.
 - Count grid product impressions when slot IDs are missing.

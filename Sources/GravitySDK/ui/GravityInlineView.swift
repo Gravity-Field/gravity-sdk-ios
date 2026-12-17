@@ -3,7 +3,9 @@ import UIKit
 
 public class GravityInlineView: UIView {
 
-    @IBInspectable public var selector: String = ""
+    @IBInspectable public var selector: String = "" {
+        didSet { pageContextProvider.provide(selector: selector) }
+    }
 
     private var hostingController: UIHostingController<GravityInlineContentView>?
     private let pageContextProvider = PageContextProvider()
@@ -60,9 +62,9 @@ public class GravityInlineView: UIView {
 
     private func setupHostingIfNeeded() {
         guard hostingController == nil else { return }
+        pageContextProvider.provide(selector: selector)
 
         let contentView = GravityInlineContentView(
-            selector: selector,
             pageContextProvider: pageContextProvider,
             loader: loader,
             presentingViewController: { [weak self] in
@@ -104,8 +106,14 @@ public class GravityInlineView: UIView {
 
 
 internal class PageContextProvider: ObservableObject {
+    @Published private(set) var selector: String = ""
     @Published var pageContext: PageContext?
     @Published private(set) var rules: [RtRule]?
+
+    func provide(selector: String) {
+        guard self.selector != selector else { return }
+        self.selector = selector
+    }
 
     func provide(_ pageContext: PageContext) {
         guard self.pageContext != pageContext else { return }
@@ -119,7 +127,6 @@ internal class PageContextProvider: ObservableObject {
 }
 
 private struct GravityInlineContentView: View {
-    let selector: String
     @ObservedObject var pageContextProvider: PageContextProvider
     let loader: AnyView?
     let presentingViewController: () -> UIViewController?
@@ -231,6 +238,12 @@ private struct GravityInlineContentView: View {
                 loadContent(pageContext: pageContext, rules: pageContextProvider.rules)
             }
         }
+        .onReceive(pageContextProvider.$selector.dropFirst()) { selector in
+            contentState.clear()
+            if let pageContext = pageContextProvider.pageContext {
+                loadContent(pageContext: pageContext, rules: pageContextProvider.rules, selector: selector)
+            }
+        }
         .onReceive(pageContextProvider.$rules.dropFirst()) { newRules in
             // New filters make the shown content stale, unlike a new page context.
             // Published emits before the property changes, so use the emitted value.
@@ -241,7 +254,8 @@ private struct GravityInlineContentView: View {
         }
     }
 
-    private func loadContent(pageContext: PageContext, rules: [RtRule]?) {
+    private func loadContent(pageContext: PageContext, rules: [RtRule]?, selector: String? = nil) {
+        let selector = selector ?? pageContextProvider.selector
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
         let task = Task {

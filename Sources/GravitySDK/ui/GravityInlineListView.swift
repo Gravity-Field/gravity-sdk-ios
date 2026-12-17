@@ -3,7 +3,9 @@ import UIKit
 
 public class GravityInlineListView: UIView {
 
-    @IBInspectable public var groupSelector: String = ""
+    @IBInspectable public var groupSelector: String = "" {
+        didSet { pageContextProvider.provide(selector: groupSelector) }
+    }
     @IBInspectable public var color: UIColor = .clear
     @IBInspectable public var cornerRadius: CGFloat = 0
 
@@ -62,9 +64,9 @@ public class GravityInlineListView: UIView {
 
     private func setupHostingIfNeeded() {
         guard hostingController == nil else { return }
+        pageContextProvider.provide(selector: groupSelector)
 
         let contentView = GravityInlineListContentView(
-            groupSelector: groupSelector,
             pageContextProvider: pageContextProvider,
             color: Color(color),
             cornerRadius: cornerRadius,
@@ -133,7 +135,6 @@ private struct InlineListViewItem: Identifiable {
 }
 
 private struct GravityInlineListContentView: View {
-    let groupSelector: String
     @ObservedObject var pageContextProvider: PageContextProvider
     let color: Color
     let cornerRadius: CGFloat
@@ -178,6 +179,12 @@ private struct GravityInlineListContentView: View {
                 loadContent(pageContext: pageContext, rules: pageContextProvider.rules)
             }
         }
+        .onReceive(pageContextProvider.$selector.dropFirst()) { selector in
+            contentState.clear()
+            if let pageContext = pageContextProvider.pageContext {
+                loadContent(pageContext: pageContext, rules: pageContextProvider.rules, selector: selector)
+            }
+        }
         .onReceive(pageContextProvider.$rules.dropFirst()) { newRules in
             // New filters make the shown content stale, unlike a new page context.
             // Published emits before the property changes, so use the emitted value.
@@ -188,7 +195,8 @@ private struct GravityInlineListContentView: View {
         }
     }
 
-    private func loadContent(pageContext: PageContext, rules: [RtRule]?) {
+    private func loadContent(pageContext: PageContext, rules: [RtRule]?, selector: String? = nil) {
+        let groupSelector = selector ?? pageContextProvider.selector
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
         let task = Task {
