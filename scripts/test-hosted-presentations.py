@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build an isolated app host and run real UIKit presentation regressions.
-Usage: python3 scripts/test-hosted-presentations.py SIMULATOR_UUID OUTPUT_DIR [all|steps|cancellation|impressions|single|tooltip|canonical|form-unknown|inline-root]
+Usage: python3 scripts/test-hosted-presentations.py SIMULATOR_UUID OUTPUT_DIR [all|steps|cancellation|impressions|single|tooltip|canonical|form-unknown|inline-root|inline-impressions]
 The supplied simulator must already be booted. Nothing outside loopback is allowed.
 """
 import json
@@ -30,7 +30,7 @@ shutil.copy(repo / 'Tests/GravitySDKTests/Fixtures/tooltip-decisions.json', sour
 shutil.copy(repo / 'Tests/GravitySDKTests/RecordingServer.swift', source)
 for name in ['TooltipDecisionFixtureTests.swift', 'TooltipDecisionPipelineTests.swift', 'TemporarySDKFixture.swift']:
     shutil.copy(repo / 'Tests/GravitySDKTests' / name, source)
-if mode not in ['form-unknown', 'inline-root']:
+if mode not in ['form-unknown', 'inline-root', 'inline-impressions']:
     shutil.copy(repo / 'CHANGELOG.md', source)
 shutil.copy(repo / 'Tests/NetworkTestGuard/NetworkTestGuard.m', source)
 shutil.copy(repo / 'Tests/NetworkTestGuard/include/NetworkTestGuard.h', source)

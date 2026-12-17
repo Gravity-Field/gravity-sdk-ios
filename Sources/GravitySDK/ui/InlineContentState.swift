@@ -66,6 +66,7 @@ internal final class InlineContentState<Value>: ObservableObject {
     private var isMounted = false
     private var completed = false
     private var visibleOpeningID: UUID?
+    private var impressedOpeningID: UUID?
 
     init(sessions: SessionManager = GravityRepository.instance.sessionManager) {
         self.sessions = sessions
@@ -112,6 +113,14 @@ internal final class InlineContentState<Value>: ObservableObject {
         self.height = height
         isLoading = false
         return false
+    }
+
+    /// Appearance belongs to the load, even when its rendered view is recreated.
+    func markImpressed(openingID: UUID?) -> Bool {
+        guard let openingID, completed, value != nil, self.openingID == openingID,
+              impressedOpeningID != openingID else { return false }
+        impressedOpeningID = openingID
+        return true
     }
 
     /// Loaded state owns visibility, even if its rendered tracker is recreated.

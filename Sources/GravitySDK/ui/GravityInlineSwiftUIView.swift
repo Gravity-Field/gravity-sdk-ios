@@ -127,7 +127,8 @@ public struct GravityInlineSwiftUIView: View {
                         )
                     )
                 }
-                .onAppear {
+                .onAppear { [openingID = contentState.openingID] in
+                    guard contentState.markImpressed(openingID: openingID) else { return }
                     sendImpression(content: content, campaign: campaign)
                 }
                 .id(contentState.openingID)

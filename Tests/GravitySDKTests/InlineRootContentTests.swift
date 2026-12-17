@@ -139,7 +139,7 @@ import UIKit
             XCTAssertEqual(server.recorded.filter { $0.path == "/choose" }.count, 1, "\(placement)")
             XCTAssertEqual(visible, ["first-root"], "Recreated tracker retains root visibility for \(placement)")
             XCTAssertTrue(impressions.allSatisfy { $0 == "first-root" })
-            if placement == .list { XCTAssertEqual(impressions.count, 1) }
+            XCTAssertEqual(impressions.count, 1)
         }
     }
 

@@ -202,6 +202,57 @@ private final class InlineMemoryStorage: UserIdStorage {
         #expect(!state.isLoading)
     }
 
+    @Test func impressionBelongsToCompletedLoadAndDoesNotConsumeVisibility() throws {
+        let state = InlineContentState<String>(sessions: SessionManager(storage: InlineMemoryStorage()))
+        #expect(!state.markImpressed(openingID: nil))
+        state.appear()
+        let load = try #require(state.begin())
+        #expect(!state.markImpressed(openingID: UUID()))
+        state.complete(load, value: "same", height: 100)
+        let id = try #require(state.openingID)
+        #expect(state.markImpressed(openingID: id))
+        #expect(state.markVisible(openingID: id))
+        state.disappear(); state.appear()
+        #expect(state.begin() == nil)
+        #expect(!state.markImpressed(openingID: id))
+        #expect(!state.markVisible(openingID: id))
+    }
+
+    @Test(arguments: ["selector", "context", "rules", "identity", "reload"])
+    func newLoadHasNewImpressionEvenWithSameValue(reason: String) throws {
+        let sessions = SessionManager(storage: InlineMemoryStorage())
+        let state = InlineContentState<String>(sessions: sessions)
+        state.appear()
+        let first = try #require(state.begin())
+        state.complete(first, value: "same", height: 100)
+        let oldID = try #require(state.openingID)
+        #expect(state.markImpressed(openingID: oldID))
+        if reason == "identity" { sessions.invalidate() }
+        if reason == "context" { state.pageContextChanged() } else { state.clear() }
+        #expect(!state.markImpressed(openingID: oldID))
+        let second = try #require(state.begin())
+        state.disappear()
+        state.complete(second, value: "same", height: 100)
+        let currentID = try #require(state.openingID)
+        state.appear()
+        #expect(state.begin() == nil)
+        #expect(!state.markImpressed(openingID: oldID))
+        #expect(state.markImpressed(openingID: currentID))
+        #expect(!state.markImpressed(openingID: currentID))
+    }
+
+    @Test func twoPlacementsOwnIndependentImpressionsAndEmptyLoadsDoNotCount() throws {
+        let sessions = SessionManager(storage: InlineMemoryStorage())
+        for value: String? in ["same", "same", nil] {
+            let state = InlineContentState<String>(sessions: sessions)
+            state.appear()
+            let load = try #require(state.begin())
+            state.complete(load, value: value, height: 100)
+            #expect(state.markImpressed(openingID: state.openingID) == (value != nil))
+            #expect(!state.markImpressed(openingID: state.openingID))
+        }
+    }
+
     private func drainMainQueue() async {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async { continuation.resume() }

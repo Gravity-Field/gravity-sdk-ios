@@ -65,7 +65,7 @@ extension HostedPresentationTests {
             check(await wait { host.presentedViewController == nil }, placement + " final close leaves inline")
             check(inline.window != nil, placement + " root remains after close")
             check(server.recorded.filter { $0.path == "/choose" }.count == 1, placement + " no root reload during chain")
-            if placement == "list" { check(events.filter { $0 == "impression:root" }.count == 1, placement + " root impression stays once") }
+            check(events.filter { $0 == "impression:root" }.count == 1, placement + " root impression stays once")
             check(events.filter { $0 == "visible:root" }.count == 1, placement + " root visible impression stays once")
             check(events.filter { $0.hasPrefix("close:") } == ["close:four"], placement + " chain closes once at the last window")
             await cleanup(host, sdk)
