@@ -115,20 +115,32 @@ internal class GravityRepository {
         URLSession(configuration: session.configuration, delegate: EventRedirectGuard(), delegateQueue: nil)
     }
 
+    struct VisitConfiguration {
+        let section: String
+        let apiKey: String
+        let proxyUrl: String?
+    }
+
+    func visitConfiguration(for sdk: GravitySDK) -> VisitConfiguration {
+        .init(section: sdk.section, apiKey: sdk.apiKey, proxyUrl: SdkConfiguration.shared.snapshot.proxyUrl)
+    }
+
     func visit(
         pageContext: PageContext,
         options: Options,
         customerUser: User?,
         identityGeneration: UInt64? = nil,
-        raisedIdentity: SessionManager.Snapshot? = nil
+        raisedIdentity: SessionManager.Snapshot? = nil,
+        configuration: VisitConfiguration? = nil
     ) async -> CampaignIdsResponse? {
+        let configuration = configuration ?? visitConfiguration(for: GravitySDK.instance)
         do {
             let raised = raisedIdentity ?? sessionManager.snapshot(customUser: customerUser, generation: identityGeneration)
             let identityRequest = try await sessionManager.beginRequest(
                 customUser: customerUser, generation: raised.generation, raisedIdentity: raised)
             defer { sessionManager.finish(identityRequest) }
             let requestBody = VisitRequest(
-                sec: GravitySDK.instance.section,
+                sec: configuration.section,
                 device: deviceUtils.getDevice(),
                 type: "screenview",
                 user: identityRequest.user,
@@ -139,7 +151,8 @@ internal class GravityRepository {
             let response: CampaignIdsResponse = try await performRequest(
                 endpoint: VISIT,
                 method: "POST",
-                body: requestBody
+                body: requestBody,
+                configuration: configuration
             )
 
             guard saveUserIfNeeded(request: identityRequest, contentResponseUser: response.user) else { return nil }
@@ -840,22 +853,24 @@ internal class GravityRepository {
         endpoint: String,
         method: String,
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        configuration: VisitConfiguration
     ) async throws -> T {
-        let urlString = "\(baseUrl)\(endpoint)"
+        let urlString = "\(configuration.proxyUrl ?? BASE_URL)\(endpoint)"
         guard let url = URL(string: urlString) else {
             throw NetworkError.invalidURL(urlString)
         }
-        return try await performRequest(url: url, method: method, body: body, authorized: authorized)
+        return try await performRequest(url: url, method: method, body: body, authorized: authorized, apiKey: configuration.apiKey)
     }
 
     private func performRequest<T: Decodable>(
         url: URL,
         method: String,
         body: Encodable? = nil,
-        authorized: Bool = true
+        authorized: Bool = true,
+        apiKey: String? = nil
     ) async throws -> T {
-        let (data, response) = try await makeRequest(url: url, method: method, body: body, authorized: authorized)
+        let (data, response) = try await makeRequest(url: url, method: method, body: body, authorized: authorized, apiKey: apiKey)
         
         do {
             return try jsonDecoder.decode(T.self, from: data)

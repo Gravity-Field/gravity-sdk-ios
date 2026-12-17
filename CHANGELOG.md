@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Keep waiting visits on their original configuration.
 - Track each inline-list card impression once per list load.
 - Keep valid products when individual product slots are malformed.
 - Try the next automatic campaign when root content is empty.

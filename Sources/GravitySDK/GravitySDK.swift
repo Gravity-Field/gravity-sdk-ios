@@ -544,8 +544,9 @@ public class GravitySDK {
         let startedAt = presentationTiming.now()
         let (request, requestUser, revision, raisedIdentity) = automaticRequest(pageContext, newScreen: true)
         let target = AutomaticPresentationTarget(viewController)
+        let config = SdkConfiguration.shared.snapshot
+        let configuration = visitConfiguration()
         return Task {
-            let config = SdkConfiguration.shared.snapshot
             do {
                 guard
                     let campaignIdsResponse = await repository.visit(
@@ -553,7 +554,7 @@ public class GravitySDK {
                         options: config.options,
                         customerUser: requestUser,
                         identityGeneration: raisedIdentity.generation,
-                        raisedIdentity: raisedIdentity
+                        raisedIdentity: raisedIdentity, configuration: configuration
                     )
                 else { return }
                 try await handleCampaignIdsResponse(
@@ -680,6 +681,7 @@ public class GravitySDK {
         let queueIdentity = submission.queue.identityLifetime.snapshot()
         let raisedAt = Date()
         let config = SdkConfiguration.shared.snapshot
+        let visitConfiguration = self.visitConfiguration()
         let request = presentationGate.scoped {
             HeadlessRequest(
                 user: _user, identity: repository.sessionManager.snapshot(customUser: _user),
@@ -695,7 +697,7 @@ public class GravitySDK {
         } else {
             response = await repository.visit(pageContext: pageContext,
                 options: request.options, customerUser: request.user,
-                raisedIdentity: request.identity)
+                raisedIdentity: request.identity, configuration: visitConfiguration)
         }
         try Task.checkCancellation()
         guard let response, isFetchContentOnTrack, isHeadlessRequestCurrent(request) else { return nil }
@@ -2167,6 +2169,13 @@ public class GravitySDK {
         return topController
     }
     
+    private func visitConfiguration() -> GravityRepository.VisitConfiguration {
+        if isUninitializedPlaceholder, let current = Self._instance, current !== self {
+            return current.visitConfiguration()
+        }
+        return repository.visitConfiguration(for: self)
+    }
+
     /// The queue, generation, API key and section an event raised now is sent with. A reference
     /// to the SDK kept from before `initialize` sends with the current instance, as in 1.3.1,
     /// and opens no queue of its own.
