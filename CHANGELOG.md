@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Register for push notifications after permission is granted.
 - Reload UIKit inline placements when their selector changes.
 - Honor button dismissal for unknown and snackbar submit actions without sending extra tracking.
 - Retry transient engagement delivery failures without repeating successful URLs.

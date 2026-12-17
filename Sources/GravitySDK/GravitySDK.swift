@@ -2019,15 +2019,15 @@ public class GravitySDK {
                 granted,
                 error in
                 DispatchQueue.main.async {
-                    if !granted {
+                    Self.finishPushAuthorization(granted: granted, register: {
                         UIApplication.shared.registerForRemoteNotifications()
-
+                    }, openSettings: {
                         if let settingsUrl = URL(
                             string: UIApplication.openSettingsURLString
                         ) {
                             UIApplication.shared.open(settingsUrl)
                         }
-                    }
+                    })
                 }
             }
 
@@ -2126,6 +2126,13 @@ public class GravitySDK {
 
         @unknown default:
             break
+        }
+    }
+
+    @MainActor internal static func finishPushAuthorization(granted: Bool, register: () -> Void, openSettings: () -> Void) {
+        register()
+        if !granted {
+            openSettings()
         }
     }
 
