@@ -1,0 +1,315 @@
+{
+  "schemaVersion": 1,
+  "contract": "Search only the supplied Campaign; payload order then contents order, first matching non-null step, no variation.campaignId filter; root selection is unchanged.",
+  "vectors": [
+    {
+      "id": "STEP-LOOKUP-001",
+      "name": "later-variation",
+      "input": {
+        "step": 2,
+        "campaign": {
+          "selector": "shared-step-lookup",
+          "payload": [
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "first",
+              "decisionId": "decision-first",
+              "contents": [
+                {
+                  "contentId": "source",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "source"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "second",
+              "decisionId": "decision-second",
+              "contents": [
+                {
+                  "contentId": "later-target",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "later-target"
+                      }
+                    ]
+                  },
+                  "step": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "targetContentId": "later-target"
+      }
+    },
+    {
+      "id": "STEP-LOOKUP-002",
+      "name": "duplicate-order",
+      "input": {
+        "step": 2,
+        "campaign": {
+          "selector": "shared-step-lookup",
+          "payload": [
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "first",
+              "decisionId": "decision-first",
+              "contents": [
+                {
+                  "contentId": "source",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "source"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "contentId": "first-match",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "first-match"
+                      }
+                    ]
+                  },
+                  "step": 2
+                },
+                {
+                  "contentId": "second-match",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "second-match"
+                      }
+                    ]
+                  },
+                  "step": 2
+                }
+              ]
+            },
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "second",
+              "decisionId": "decision-second",
+              "contents": [
+                {
+                  "contentId": "later-match",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "later-match"
+                      }
+                    ]
+                  },
+                  "step": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "targetContentId": "first-match"
+      }
+    },
+    {
+      "id": "STEP-LOOKUP-003",
+      "name": "missing",
+      "input": {
+        "step": 99,
+        "campaign": {
+          "selector": "shared-step-lookup",
+          "payload": [
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "first",
+              "decisionId": "decision-first",
+              "contents": [
+                {
+                  "contentId": "source",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "source"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "contentId": "other-step",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "other-step"
+                      }
+                    ]
+                  },
+                  "step": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "targetContentId": null
+      }
+    },
+    {
+      "id": "STEP-LOOKUP-004",
+      "name": "null-step",
+      "input": {
+        "step": null,
+        "campaign": {
+          "selector": "shared-step-lookup",
+          "payload": [
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "first",
+              "decisionId": "decision-first",
+              "contents": [
+                {
+                  "contentId": "source",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "source"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "campaignId": "campaign",
+              "experienceId": "experience",
+              "variationId": "second",
+              "decisionId": "decision-second",
+              "contents": [
+                {
+                  "contentId": "later-root",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "later-root"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "targetContentId": null
+      }
+    },
+    {
+      "id": "STEP-LOOKUP-005",
+      "name": "mixed-campaignId",
+      "input": {
+        "step": 2,
+        "campaign": {
+          "selector": "shared-step-lookup",
+          "payload": [
+            {
+              "campaignId": "source-campaign",
+              "experienceId": "experience",
+              "variationId": "first",
+              "decisionId": "decision-first",
+              "contents": [
+                {
+                  "contentId": "source",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "source"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "campaignId": "other-campaign",
+              "experienceId": "experience",
+              "variationId": "second",
+              "decisionId": "decision-second",
+              "contents": [
+                {
+                  "contentId": "mixed-target",
+                  "contentType": "native",
+                  "deliveryMethod": "modal",
+                  "variables": {
+                    "elements": [
+                      {
+                        "type": "text",
+                        "text": "mixed-target"
+                      }
+                    ]
+                  },
+                  "step": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expectedOutcome": {
+        "targetContentId": "mixed-target"
+      }
+    }
+  ]
+}

@@ -2030,7 +2030,7 @@ public class GravitySDK {
 
         case .openStep:
             guard let nextStep = onClickModel.step,
-                let targetContent = campaign.payload.first?.contents.first(
+                let targetContent = campaign.payload.lazy.flatMap(\.contents).first(
                     where: { $0.step == nextStep }
                 )
             else {
