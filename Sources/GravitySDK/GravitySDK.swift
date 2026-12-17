@@ -1573,6 +1573,7 @@ public class GravitySDK {
             campaign: campaign,
             impressionSession: impressionSession,
             onClickCallback: { onClickModel in
+                guard presentation.isOpen else { return }
                 self.onClickHandler(
                     onClickModel: onClickModel,
                     content: content,
@@ -1645,6 +1646,7 @@ public class GravitySDK {
             campaign: campaign,
             impressionSession: impressionSession,
             onClickCallback: { onClickModel in
+                guard presentation.isOpen else { return }
                 self.onClickHandler(
                     onClickModel: onClickModel,
                     content: content,
@@ -1740,6 +1742,7 @@ public class GravitySDK {
             impressionSession: impressionSession,
             onBindClose: { requestClose = $0 },
             onClickCallback: { onClickModel in
+                guard presentation.isOpen else { return }
                 self.onClickHandler(
                     onClickModel: onClickModel,
                     content: content,
@@ -1918,6 +1921,10 @@ public class GravitySDK {
         let stepDismiss = dismissForStep ?? formOpening?.dismissForStep
         let action = onClickModel.action
         if action == .submitForm {
+            if content.deliveryMethod == .snackBar, onClickModel.formAction != nil {
+                if onClickModel.closeOnClick { dismissCallback?() }
+                return
+            }
             guard let formOpening, [.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod),
                   let parsed = onClickModel.formAction else { return }
             Task { @MainActor in await self.submitForm(parsed, opening: formOpening) }
@@ -2123,6 +2130,7 @@ public class GravitySDK {
     }
 
     private func trackEngagementEvent(_ action: Action, _ events: [Event]?, apiKey: String? = nil) {
+        if case .unknown = action { return }
         guard let event = events?.first(where: { $0.type == action }) else {
             return
         }

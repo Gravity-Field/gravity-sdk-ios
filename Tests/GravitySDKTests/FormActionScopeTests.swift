@@ -6,7 +6,7 @@ final class FormActionScopeTests: XCTestCase {
     @MainActor func testUnknownActionsKeepMainCloseRulesOutsideActualForms() throws {
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()
-        for method: DeliveryMethod in [.modal, .bottomSheet, .fullScreen, .snackBar] {
+        for method: DeliveryMethod in [.modal, .bottomSheet, .fullScreen, .snackBar, .tooltip] {
             for isForm in [false, true] where method != .snackBar || !isForm {
                 for closeOnClick in [false, true] {
                     let field = try FormDecoding.decode(Element.self, from: Data(#"{"type":"text-input","attributeName":"text"}"#.utf8))

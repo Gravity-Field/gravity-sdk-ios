@@ -122,7 +122,7 @@ struct GravitySnackbarContent: View {
                 .onChange(of: geometry.size) { _ in onContentSizeChange() }
         })
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .applyIf(onClick != nil && onClick?.action != .submitForm) { view in
+        .applyIf(onClick != nil) { view in
             view.onTapGesture {
                 onClickCallback(onClick!)
             }
@@ -180,7 +180,7 @@ struct GravitySnackbarContent: View {
     }
 
     @ViewBuilder
-    private func elementsContentView2() -> some View {
+    internal func elementsContentView2() -> some View {
 
         let texts = elements.filter { $0.type == .text }
 
@@ -214,8 +214,7 @@ struct GravitySnackbarContent: View {
                     Spacer().frame(height: 12)
                     GravityButton(
                         element: button,
-                        onClickCallback: onClickCallback,
-                        enabled: button.onClick?.action != .submitForm
+                        onClickCallback: onClickCallback
                     )
                 }
             }
