@@ -24,8 +24,8 @@ final class MalformedContentTests: XCTestCase {
                 do {
                     let response = try JSONDecoder().decode(ContentResponse.self, from: json)
                     XCTAssertEqual(response.data.count, 2)
-                    // Main form parsing deliberately defaults malformed optional element style/actions.
-                    let expected = ["style", "onClick"].contains(field) ? ["good", "bad", "good"] : ["good", "good"]
+                    // Bad event entries preserve their content; form style/actions keep their defaults.
+                    let expected = ["style", "onClick", "events"].contains(field) ? ["good", "bad", "good"] : ["good", "good"]
                     XCTAssertEqual(response.data[0].payload[0].contents.map(\.contentId), expected, "\(field): \(value)")
                     XCTAssertEqual(response.data[1].payload[0].contents.map(\.contentId), ["good"])
                 } catch { XCTFail("\(field): \(value) invalidated response: \(error)") }

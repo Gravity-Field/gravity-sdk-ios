@@ -70,6 +70,10 @@ public struct Slot: Decodable {
         self.fallback = try container.decode(Bool.self, forKey: .fallback)
         self.strId = try container.decode(Int.self, forKey: .strId)
         self.slotId = try container.decodeIfPresent(String.self, forKey: .slotId)
-        self.events = try container.decodeIfPresent([ProductEvent].self, forKey: .events)
+        if container.contains(.events), try !container.decodeNil(forKey: .events) {
+            events = try container.decodeValidArray(ProductEvent.self, forKey: .events, unit: "event")
+        } else {
+            events = nil
+        }
     }
 }

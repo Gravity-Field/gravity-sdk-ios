@@ -51,7 +51,11 @@ public struct CampaignContent: Decodable {
         variables = try container.decodeIfPresent(Variables.self, forKey: .variables)
         products = try container.decodeIfPresent(Products.self, forKey: .products)
         custom = try container.decodeIfPresent(CustomModel.self, forKey: .custom)
-        events = try container.decodeIfPresent([Event].self, forKey: .events)
+        if container.contains(.events), try !container.decodeNil(forKey: .events) {
+            events = try container.decodeValidArray(Event.self, forKey: .events, unit: "event")
+        } else {
+            events = nil
+        }
         if !container.contains(.items) {
             items = nil
         } else if try container.decodeNil(forKey: .items) {

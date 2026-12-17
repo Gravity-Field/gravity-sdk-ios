@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Skip malformed tracking events while keeping usable content and events.
 - Keep waiting visits on their original configuration.
 - Track each inline-list card impression once per list load.
 - Keep valid products when individual product slots are malformed.
