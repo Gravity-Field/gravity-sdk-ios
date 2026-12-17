@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		70C7B449ABCD4CF3916A1027 /* RecordingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76F6063E881AA2457146E7B7 /* RecordingServer.swift */; };
 		485ED0794FF6A08D5236A081 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 859014B87CC5D3299ED4B17A /* Foundation.framework */; };
 		67922FF9E7CB8EF06AA9756B /* TemporarySDKFixture.swift in Sources */ = {isa = PBXBuildFile; fileRef = F85F55FB3F23E96FCF9D5204 /* TemporarySDKFixture.swift */; };
 		67C702F0CC57045AC9F1A5ED /* FormAcceptanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9AD9E9FE1D30DAC79684863 /* FormAcceptanceTests.swift */; };
@@ -315,6 +316,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				67C702F0CC57045AC9F1A5ED /* FormAcceptanceTests.swift in Sources */,
+				70C7B449ABCD4CF3916A1027 /* RecordingServer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

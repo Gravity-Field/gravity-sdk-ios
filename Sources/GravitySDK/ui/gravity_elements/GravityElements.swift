@@ -107,6 +107,12 @@ struct GravityElementsInCard: View {
     let onClickCallback: (OnClickModel) -> Void
     let item: Item
 
+    init(elements: [Element], onClickCallback: @escaping (OnClickModel) -> Void, item: Item) {
+        self.elements = elements
+        self.item = item
+        self.onClickCallback = { action in onClickCallback(action.copyWith(itemId: item.id)) }
+    }
+
     var body: some View {
         ForEach(elements.indices, id: \.self) { index in
             let element = elements[index]

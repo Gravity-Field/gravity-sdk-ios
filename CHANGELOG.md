@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Keep the selected item when tapping content inside an item card.
 - Reload inline content when the page context changes.
 - Request the updated selector when SwiftUI inline content changes.
 - Skip malformed tracking events while keeping usable content and events.

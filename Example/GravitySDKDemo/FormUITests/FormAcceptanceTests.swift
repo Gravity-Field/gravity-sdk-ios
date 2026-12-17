@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 final class TooltipDemoAcceptanceTests: XCTestCase {
     private var app: XCUIApplication!
@@ -463,5 +464,66 @@ final class FormAcceptanceTests: XCTestCase {
         for attempt in attempts { XCTAssertEqual(attempt, attempts.first) }
         XCTAssertEqual(records.filter { ($0["path"] as? String)?.contains("/submit-root") == true }.count, 1)
         screenshot("offline-form-delivered-original-owner")
+    }
+}
+
+@MainActor final class ItemCardChildTapUITests: XCTestCase {
+    func testTextChildTapKeepsSelectedItem() async throws { try await checkChild("text") }
+    func testImageChildTapKeepsSelectedItem() async throws { try await checkChild("image") }
+    func testButtonChildTapKeepsSelectedItem() async throws { try await checkChild("button") }
+
+    private func checkChild(_ type: String) async throws {
+        let server = try RecordingServer(); try await server.start()
+        defer { server.stop() }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 160, height: 64)).image { context in
+            UIColor.blue.setFill(); context.fill(CGRect(x: 0, y: 0, width: 160, height: 64))
+        }.pngData()!
+        let action: [String: Any] = ["action": "open_step", "step": 1, "itemId": "wrong", "closeOnClick": false]
+        let child: [String: Any] = ["type": type, "text": "label", "src": "image", "onClick": action,
+                                   "style": ["size": ["width": 160, "height": 64]]]
+        let frame: [String: Any] = ["container": ["style": ["size": ["width": 240, "height": 180]]]]
+        let root: [String: Any] = ["contentId": "source", "deliveryMethod": "modal", "contentType": "native",
+            "items": [["id": "004", "values": ["label": "Tap " + type, "image": server.url + "/image", "title": "Selected 004"]]],
+            "variables": ["frameUI": frame, "elements": [
+                ["type": "text", "text": "Item card source"],
+                ["type": "items-container", "style": ["size": ["height": 100]], "itemCard": ["template": [
+                    "frameUI": ["container": ["style": ["size": ["width": 220, "height": 100]]]], "elements": [child]
+                ]]]
+            ]], "events": [["type": "open_step", "urls": [server.url + "/tap"]]]]
+        let target: [String: Any] = ["contentId": "target", "step": 1, "deliveryMethod": "modal", "contentType": "native",
+                                   "variables": ["frameUI": frame, "elements": [["type": "text", "text": "title"]]]]
+        let campaign: [String: Any] = ["payload": [["campaignId": "cards", "experienceId": "e", "variationId": "v", "decisionId": "d", "contents": [root, target]]]]
+        server.setResponseHandler { request in
+            switch request.path {
+            case "/visit": return .init(json: ["campaigns": [["campaignId": "cards"]], "user": ["uid": "local", "ses": "session"]])
+            case "/choose": return .init(json: ["data": [campaign]])
+            case "/image": return .init(json: [:], rawBody: image, headers: ["Content-Type": "image/png"])
+            default: return .init(json: [:])
+            }
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment = ["GRAVITY_FORM_MOCK_URL": server.url, "GRAVITY_FORM_RUN": UUID().uuidString,
+                                 "GRAVITY_FORM_METHOD": "modal", "GRAVITY_FORM_HOST": "swiftui"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Item card source"].waitForExistence(timeout: 8))
+        if type == "image" {
+            let deadline = Date().addingTimeInterval(5)
+            var childImage: XCUIElement?
+            repeat {
+                childImage = app.images.allElementsBoundByIndex.first { $0.frame.width >= 150 && $0.frame.height >= 60 }
+                if childImage == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            } while childImage == nil && Date() < deadline
+            try XCTUnwrap(childImage).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else if type == "button" {
+            app.buttons["Tap button"].tap()
+        } else {
+            app.staticTexts["Tap text"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["Selected 004"].waitForExistence(timeout: 4), "The real child must bind item 004 instead of its template itemId")
+        XCTAssertEqual(server.recorded.filter { $0.path == "/tap" }.count, 1)
+        XCTAssertEqual(server.recorded.filter { $0.path == "/choose" }.count, 1)
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "item-card-" + type; attachment.lifetime = .keepAlways; add(attachment)
     }
 }
