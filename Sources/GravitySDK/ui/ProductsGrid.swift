@@ -46,11 +46,14 @@ enum ProductsGridSlotID: Hashable {
 }
 
 final class ProductsGridImpressions: ObservableObject {
-    private var visibleSlotIds = Set<ProductsGridSlotID>()
+    private struct Identity: Hashable {
+        let contentId: String
+        let slot: ProductsGridSlotID
+    }
+    private var visibleSlotIds = Set<Identity>()
 
-    func insert(slotId: String?) -> Bool {
-        guard let slotId else { return false }
-        return visibleSlotIds.insert(.slot(slotId)).inserted
+    func insert(slotId: String?, index: Int = 0, contentId: String = "") -> Bool {
+        visibleSlotIds.insert(Identity(contentId: contentId, slot: ProductsGridSlotID(slotId: slotId, index: index))).inserted
     }
 }
 
@@ -122,7 +125,7 @@ private struct ProductsGridCells: View {
                                     .clipped()
                                     .contentShape(Rectangle())
                                     .overlay(ProductsGridVisibilityProbe(observer: visibility, onVisible: {
-                                        if impressions.insert(slotId: slot.slotId) {
+                                        if impressions.insert(slotId: slot.slotId, index: cell.index, contentId: content.contentId) {
                                             ProductEventService.instance.sendProductVisibleImpression(slot, content, campaign)
                                         }
                                     }).allowsHitTesting(false))

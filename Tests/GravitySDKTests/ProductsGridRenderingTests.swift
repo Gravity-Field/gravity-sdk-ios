@@ -282,13 +282,13 @@ final class ProductsGridRenderingTests: ProductsGridTestCase {
         defer { window.isHidden = true }
         settle(host)
         XCTAssertEqual(Set(builder.occurrenceFrames.keys), Set(0..<5))
-        XCTAssertEqual(impressions, 1)
+        XCTAssertEqual(impressions, 3)
         let originalFirst = try XCTUnwrap(builder.occurrenceFrames[0])
         host.rootView = GridTestHost(content: makeContent(slots: Array(slots.reversed()), style: style), campaign: Campaign(), builder: builder)
         settle(host)
         XCTAssertEqual(Set(builder.occurrenceFrames.keys), Set(0..<5))
-        // Missing slot IDs never emit; duplicate real IDs share one impression.
-        XCTAssertEqual(impressions, 1)
+        // Reordering creates two new null-ID index identities; real IDs still share one impression.
+        XCTAssertEqual(impressions, 5)
         XCTAssertEqual(try XCTUnwrap(builder.occurrenceFrames[0]).minY - originalFirst.minY, 368, accuracy: 0.5)
         XCTAssertEqual(try XCTUnwrap(builder.occurrenceFrames[4]).minY, originalFirst.minY, accuracy: 0.5)
     }

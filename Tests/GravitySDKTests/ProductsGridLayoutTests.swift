@@ -128,10 +128,12 @@ final class ProductsGridLayoutTests: XCTestCase {
         XCTAssertFalse(impressions.insert(slotId: "first"))
         XCTAssertTrue(impressions.insert(slotId: "second"))
         XCTAssertFalse(impressions.insert(slotId: "first"))
-        XCTAssertFalse(impressions.insert(slotId: nil))
-        XCTAssertFalse(impressions.insert(slotId: nil))
-        XCTAssertFalse(impressions.insert(slotId: nil))
-        XCTAssertFalse(impressions.insert(slotId: nil))
+        XCTAssertTrue(impressions.insert(slotId: nil, index: 0, contentId: "a"))
+        XCTAssertFalse(impressions.insert(slotId: nil, index: 0, contentId: "a"))
+        XCTAssertTrue(impressions.insert(slotId: nil, index: 1, contentId: "a"))
+        XCTAssertTrue(impressions.insert(slotId: "0", index: 0, contentId: "a"))
+        XCTAssertTrue(impressions.insert(slotId: "index:0", index: 0, contentId: "a"))
+        XCTAssertTrue(impressions.insert(slotId: nil, index: 0, contentId: "b"))
     }
 }
 
