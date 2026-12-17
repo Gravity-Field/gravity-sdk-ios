@@ -43,7 +43,8 @@ internal class ContentEventService {
     func sendContentVisibleImpression(
         _ content: CampaignContent,
         _ campaign: Campaign,
-        callbackTrackingEvent: Bool = true
+        callbackTrackingEvent: Bool = true,
+        openingId: UUID? = nil
     ) {
         let sdk = GravitySDK.instance
         sdk.presentationGate.visible(contentId: content.contentId)
@@ -57,7 +58,7 @@ internal class ContentEventService {
             return
         }
         Task {
-            let result = await sdk.visibleImpressionDelivery.deliverReportingFailure(urls: event.urls)
+            let result = await sdk.visibleImpressionDelivery.deliverReportingFailure(urls: event.urls, scope: openingId)
             if result.delivered {
                 if action != .visibleImpression { return }
                 sdk.presentationGate.acknowledged(contentId: content.contentId)

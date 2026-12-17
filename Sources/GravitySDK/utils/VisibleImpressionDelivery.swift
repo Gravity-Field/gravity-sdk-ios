@@ -175,12 +175,12 @@ internal actor VisibleImpressionDelivery {
     /// Delivers every URL; `failure` is, of all attempts of a failed delivery, the first one
     /// worth a report, so "503, then network errors" names the 503. Nil if nothing failed
     /// before a cancellation.
-    func deliverReportingFailure(urls: [String]) async -> (delivered: Bool, failure: Error?) {
+    func deliverReportingFailure(urls: [String], scope: UUID? = nil) async -> (delivered: Bool, failure: Error?) {
         guard !urls.isEmpty else { return (false, nil) }
         var success = true
         var failure: Error?
         for url in Set(urls) {
-            let result = await deliverOutcome(url: url)
+            let result = await deliverOutcome(url: url, memoryScope: scope)
             success = success && result.success
             if let error = result.failure { failure = ReportPolicy.moreReportable(failure, error) }
         }
@@ -191,8 +191,8 @@ internal actor VisibleImpressionDelivery {
         await deliverOutcome(url: url, cacheKey: cacheKey).success
     }
 
-    private func deliverOutcome(url: String, cacheKey: String? = nil) async -> Outcome {
-        let key = cacheKey ?? url
+    private func deliverOutcome(url: String, cacheKey: String? = nil, memoryScope: UUID? = nil) async -> Outcome {
+        let key = cacheKey ?? memoryScope.map { $0.uuidString + ":" + url } ?? url
         if cacheKey != nil, durableDelivered.contains(key) { return Outcome(success: true, failure: nil) }
         let time = ProcessInfo.processInfo.systemUptime
         delivered = delivered.filter { time - $0.value < 900 }

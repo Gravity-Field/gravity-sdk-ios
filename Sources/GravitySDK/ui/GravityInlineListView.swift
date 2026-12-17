@@ -111,6 +111,25 @@ private struct InlineListViewItem: Identifiable {
     let campaign: Campaign
     let content: CampaignContent
     let pageContext: PageContext
+    let impressions: InlineListCardImpressions
+
+    init(campaign: Campaign, content: CampaignContent, pageContext: PageContext) {
+        self.campaign = campaign
+        self.content = content
+        self.pageContext = pageContext
+        let openingId = UUID()
+        self.impressions = InlineListCardImpressions(onImpression: {
+            guard let action = content.variables?.onImpression?.action,
+                  content.events?.contains(where: { $0.type == action }) == true else { return }
+            if case .unknown = action { return }
+            ContentEventService.instance.sendContentImpression(content, campaign)
+        }, onVisible: {
+            guard let action = content.variables?.onVisibleImpression?.action,
+                  content.events?.contains(where: { $0.type == action }) == true else { return }
+            if case .unknown = action { return }
+            ContentEventService.instance.sendContentVisibleImpression(content, campaign, openingId: openingId)
+        })
+    }
 }
 
 private struct GravityInlineListContentView: View {
@@ -203,6 +222,7 @@ private struct GravityInlineListContentView: View {
 }
 
 private struct ItemListView: View {
+    @StateObject private var visibility = ProductsGridVisibilityObserver()
     let items: [InlineListViewItem]
     let presentingViewController: () -> UIViewController?
 
@@ -214,8 +234,15 @@ private struct ItemListView: View {
                         item: item,
                         presentingViewController: presentingViewController
                     )
+                    .background(InlinePlacementLifecycle(onMount: {
+                        item.impressions.firstFrame()
+                    }, onUnmount: {}))
+                    .overlay(ProductsGridVisibilityProbe(observer: visibility) {
+                        item.impressions.becameVisible()
+                    }.allowsHitTesting(false))
                 }
             }
+            .background(ProductsGridVisibilityRoot(observer: visibility))
         }
     }
 }
