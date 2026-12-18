@@ -779,7 +779,7 @@ public class GravitySDK {
             guard let campaign = response?.data.first,
                   let payload = campaign.payload.first,
                   let content = payload.contents.first(where: { $0.step == nil }),
-                  let elements = content.variables?.elements, !elements.isEmpty else { return }
+                  inAppPreparation != nil || content.hasRenderableElements else { return }
             if content.deliveryMethod != .tooltip && !host.isCurrent { return }
             guard ![.inline, .unknown].contains(content.deliveryMethod) else { return }
             let protectionLoaded = await visibleImpressionDelivery.store?.waitUntilLoaded() ?? true
@@ -1149,9 +1149,7 @@ public class GravitySDK {
             await sendContentLoaded(result)
             guard repository.sessionManager.isCurrent(identityGeneration) else { continue }
 
-            guard let elements = content.variables?.elements,
-                !elements.isEmpty
-            else {
+            guard inAppPreparation != nil || content.hasRenderableElements else {
                 // Empty roots release their reservation through defer without waiting or showing.
                 // Invalidated automatic requests must still stop before selecting another candidate.
                 try Task.checkCancellation()
@@ -1485,6 +1483,7 @@ public class GravitySDK {
         bindingContent: CampaignContent? = nil,
         formTransitionCover: FormTransitionCover? = nil
     ) -> Bool {
+        guard content.canRenderInApp() else { return false }
         let opening = impressionSession ?? makeModalImpressionSession(content, campaign)
         let presenter = viewController
         let binding = bindingContent ?? content
@@ -1854,6 +1853,7 @@ public class GravitySDK {
                     campaign: campaign,
                     viewController: viewController,
                     impressionSession: impressionSession,
+                    sourcePresentation: presentation,
                     closeTrackedOnDismiss: true,
                     formOpening: formOpening,
                     dismissCallback: dismiss
@@ -1926,6 +1926,7 @@ public class GravitySDK {
         campaign: Campaign,
         viewController: UIViewController,
         impressionSession: ModalImpressionSession? = nil,
+        sourcePresentation: InAppPresentation? = nil,
         closeTrackedOnDismiss: Bool = false,
         dismissForStep: ((@escaping (Bool) -> Void) -> Void)? = nil,
         formOpening: FormOpening? = nil,
@@ -1962,11 +1963,22 @@ public class GravitySDK {
         }
         if let formOpening, formOpening.session.hasFormElements, formOpening.session.isFinished,
            action != .close && action != .cancel { return }
+        // An obsolete window must remain dismissible, but may never show another old step.
+        if action == .openStep, impressionSession?.isValid == false {
+            dismissCallback?()
+            return
+        }
+        let source = sourcePresentation ?? formOpening?.presentation
+        let stepToken = action == .openStep ? source?.beginStep() : nil
+        if action == .openStep, source != nil, stepToken == nil { return }
+        var handedOff = false
+        defer { if !handedOff, let stepToken { source?.endStep(stepToken) } }
         let transition: UUID?
         if action == .openStep, let formOpening {
-            transition = formOpening.session.beginTransition(owner: formOpening.id)
+            transition = formOpening.session.beginTransition(owner: formOpening.id, exclusive: true)
             if transition != nil { impressionSession?.beginTransfer() }
         } else { transition = nil }
+        if action == .openStep, formOpening != nil, transition == nil { return }
         let tooltipTransition = action == .openStep && content.deliveryMethod == .tooltip
         if tooltipTransition { impressionSession?.beginTransfer() }
         let closeOnClick = onClickModel.closeOnClick
@@ -1977,7 +1989,7 @@ public class GravitySDK {
             trackEngagementEvent(action, content.events, apiKey: trackingApiKey)
         }
 
-        if action != .close && closeOnClick && !(action == .openStep && stepDismiss != nil) {
+        if action != .close && action != .openStep && closeOnClick {
             dismissCallback?()
         }
 
@@ -2062,7 +2074,7 @@ public class GravitySDK {
                 )
             else {
                 if tooltipTransition { impressionSession?.endTransfer() }
-                if closeOnClick, stepDismiss != nil { dismissCallback?() }
+                if closeOnClick { dismissCallback?() }
                 if let transition {
                     _ = formOpening?.session.completeTransition(transition, destination: nil)
                     impressionSession?.endTransfer()
@@ -2080,7 +2092,7 @@ public class GravitySDK {
 
             if isPresentationLocked {
                 if tooltipTransition { impressionSession?.endTransfer() }
-                if closeOnClick, stepDismiss != nil { dismissCallback?() }
+                if closeOnClick { dismissCallback?() }
                 if let transition {
                     _ = formOpening?.session.completeTransition(transition, destination: nil)
                     impressionSession?.endTransfer()
@@ -2094,8 +2106,20 @@ public class GravitySDK {
             }
 
             let revision = presentationRevision.current
+            handedOff = true
             Task { @MainActor in
-                defer { if tooltipTransition { impressionSession?.endTransfer() } }
+                defer {
+                    if let stepToken { source?.endStep(stepToken) }
+                    if tooltipTransition { impressionSession?.endTransfer() }
+                }
+                func ownsSource() -> Bool {
+                    guard let source, let stepToken else { return true }
+                    return source.ownsStep(stepToken)
+                }
+                func rejectPresentation() {
+                    // A presentation lock or rejected preparation cannot lock the close action.
+                    if ownsSource(), closeOnClick || impressionSession?.isValid == false { dismissCallback?() }
+                }
                 let destination = UUID()
                 var shown = false
                 defer {
@@ -2105,42 +2129,43 @@ public class GravitySDK {
                         if formOpening?.session.isFinished == true { self.presentationGate.closed(contentId: formOpening!.binding.contentId) }
                     }
                 }
-                if let stepDismiss {
-                    // The next step always replaces the current modal, fullscreen or sheet,
-                    // whatever closeOnClick says. The sheet closes asynchronously before UIKit removes its host.
-                    // Keep the opening session, but never present from a stale transition.
-                    var interrupted = UIApplication.shared.applicationState != .active
-                    let observer = NotificationCenter.default.addObserver(
-                        forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
-                    ) { _ in interrupted = true }
-                    defer { NotificationCenter.default.removeObserver(observer) }
-                    let dismissed = await withCheckedContinuation { continuation in
-                        stepDismiss { continuation.resume(returning: $0) }
-                    }
-                    guard dismissed, viewController.presentedViewController == nil else { return }
-                    shown = await self.prepareAndShowBackendContent(
-                        viewController, targetContent, campaign, revision: revision,
-                        pageContext: formOpening?.session.pageContext ?? pageContext,
-                        formSession: transition == nil ? nil : formOpening?.session,
-                        formOwner: transition == nil ? nil : destination,
-                        impressionSession: impressionSession, item: item,
-                        isValid: {
-                            !interrupted && UIApplication.shared.applicationState == .active
-                                && (impressionSession?.isValid ?? true)
-                        }
-                    )
+                var interrupted = UIApplication.shared.applicationState != .active
+                let observer = NotificationCenter.default.addObserver(
+                    forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+                ) { _ in interrupted = true }
+                defer { NotificationCenter.default.removeObserver(observer) }
+                guard let prepared = await Self.resolvedContent(targetContent, campaign, preparation: self.inAppPreparation) else {
+                    rejectPresentation()
                     return
                 }
-                shown = await self.prepareAndShowBackendContent(
-                    viewController,
-                    targetContent,
-                    campaign,
-                    revision: revision,
+                // Content rejection keeps the source. Preparation may populate an empty target.
+                guard prepared.canRenderInApp() else { return }
+                guard ownsSource() else { return }
+                guard GravitySDK.instance === self, !Task.isCancelled,
+                      self.presentationRevision.current == revision, !self.isPresentationLocked,
+                      formOpening.map({ $0.session.owns($0.id) }) ?? true,
+                      impressionSession?.isValid ?? true else { rejectPresentation(); return }
+
+                if stepDismiss != nil || closeOnClick {
+                    if let stepToken, let source, !source.beginStepRemoval(stepToken) { return }
+                    if stepDismiss != nil, interrupted || UIApplication.shared.applicationState != .active {
+                        rejectPresentation(); return
+                    }
+                    let dismissed = await withCheckedContinuation { continuation in
+                        if let stepDismiss { stepDismiss { continuation.resume(returning: $0) } }
+                        else if let source { source.close { continuation.resume(returning: $0) } }
+                        else { dismissCallback?(); continuation.resume(returning: true) }
+                    }
+                    guard dismissed, ownsSource() else { return }
+                }
+                guard impressionSession?.isValid ?? true,
+                      self.canPresent(viewController, revision: revision) else { rejectPresentation(); return }
+                if stepDismiss != nil, interrupted || UIApplication.shared.applicationState != .active { return }
+                shown = self.showBackendContent(
+                    viewController, prepared, campaign, impressionSession: impressionSession, item: item,
                     pageContext: formOpening?.session.pageContext ?? pageContext,
                     formSession: transition == nil ? nil : formOpening?.session,
-                    formOwner: transition == nil ? nil : destination,
-                    impressionSession: impressionSession,
-                    item: item
+                    formOwner: transition == nil ? nil : destination, bindingContent: targetContent
                 )
             }
 
@@ -2317,15 +2342,6 @@ extension GravitySDK {
         }
     }
 
-    private func canShowFormStep(_ content: CampaignContent) -> Bool {
-        switch content.deliveryMethod {
-        case .modal, .bottomSheet, .fullScreen: return true
-        case .snackBar:
-            return content.templateSystemName != nil && content.templateSystemName != .unknown && content.variables?.frameUI != nil
-        default: return false
-        }
-    }
-
     @MainActor private func replaceFormStep(_ step: Int, from source: FormOpening) async {
         let session = source.session
         guard session.owns(source.id), let host = source.host,
@@ -2356,7 +2372,7 @@ extension GravitySDK {
         var transferred = false
         defer { if !transferred { _ = session.completeTransition(transition, destination: nil) } }
         guard let prepared = await Self.resolvedContent(target, source.campaign, preparation: inAppPreparation),
-              prepared.deliveryMethod == target.deliveryMethod, canShowFormStep(prepared),
+              prepared.deliveryMethod == target.deliveryMethod, prepared.canRenderInApp(),
               session.owns(source.id), GravitySDK.instance === self,
               controller.viewIfLoaded?.window === sourceWindow, !host.isBeingDismissed, !host.isMovingFromParent,
               hostIsUsable(),

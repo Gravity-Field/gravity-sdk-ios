@@ -34,7 +34,7 @@ final class SnackbarSubmitCloseTests: XCTestCase {
             let fixture = TemporarySDKFixture()
             let sdk = fixture.initialize(callback: { if $0 is CopyEvent { copies += 1 } })
             let content = CampaignContent(contentId: "closing", deliveryMethod: method, contentType: "native", step: nil,
-                variables: Variables(elements: []))
+                variables: Variables(elements: [Element(type: .text, text: "Closing")]))
             let host = UIViewController()
             let window = UIWindow(frame: UIScreen.main.bounds)
             window.rootViewController = host; window.makeKeyAndVisible()

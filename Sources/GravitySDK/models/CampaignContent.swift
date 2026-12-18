@@ -73,6 +73,32 @@ public struct CampaignContent: Decodable {
         products == nil || products?.slots?.isEmpty == false
     }
 
+    internal var hasRenderableElements: Bool {
+        let elements = variables?.elements ?? []
+        if elements.contains(where: { element in
+            switch element.type {
+            case .unknown: return false
+            case .productsContainer: return products?.slots?.isEmpty == false
+            default: return true
+            }
+        }) { return true }
+        guard [.modal, .bottomSheet, .fullScreen].contains(deliveryMethod),
+              let background = variables?.frameUI?.container.style?.backgroundImage,
+              !background.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        let padding = variables?.frameUI?.container.style?.padding
+        return deliveryMethod == .fullScreen || !elements.isEmpty || (padding?.top ?? 0) + (padding?.bottom ?? 0) > 0
+    }
+
+    internal func canRenderInApp(anchored: Bool = false) -> Bool {
+        guard hasRenderableElements else { return false }
+        switch deliveryMethod {
+        case .modal, .bottomSheet, .fullScreen: return true
+        case .snackBar: return templateSystemName != nil && templateSystemName != .unknown && variables?.frameUI != nil
+        case .tooltip: return anchored
+        case .inline, .unknown: return false
+        }
+    }
+
     /// Raw `variables` object of this content, including keys with no typed
     /// counterpart in `Variables`. Empty when the content has no variables.
     public var rawVariables: [String: JSONValue] {

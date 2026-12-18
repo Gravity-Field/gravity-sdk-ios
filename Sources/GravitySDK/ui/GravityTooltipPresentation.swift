@@ -440,7 +440,7 @@ import SwiftUI
     func action(_ action: OnClickModel) {
         guard presentation.isOpen, valid(), let sdk, let host else { return }
         sdk.onClickHandler(onClickModel: action, content: content, campaign: campaign, viewController: host,
-                           impressionSession: impression, closeTrackedOnDismiss: true,
+                           impressionSession: impression, sourcePresentation: presentation, closeTrackedOnDismiss: true,
                            dismissForStep: { [weak self] completion in
                                guard let self else { completion(false); return }
                                self.silent = true

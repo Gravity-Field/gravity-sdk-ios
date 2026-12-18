@@ -48,7 +48,8 @@ import UIKit
             }, visibleImpressionStore: VisibleImpressionStore(fileURL: fixture.root.appendingPathComponent("visible.json")))
         fixture.initialize(sdk)
         let source = CampaignContent(contentId: "root", deliveryMethod: .tooltip, contentType: "native", step: nil)
-        let target = CampaignContent(contentId: "selected-step", deliveryMethod: .modal, contentType: "native", step: 2)
+        let target = CampaignContent(contentId: "selected-step", deliveryMethod: .modal, contentType: "native", step: 2,
+            variables: Variables(elements: [Element(type: .text, text: "Selected step")]))
         let campaign = Campaign(payload: [
             CampaignVariation(campaignId: "c", experienceId: "e", variationId: "first", decisionId: "d", contents: [source]),
             CampaignVariation(campaignId: "c", experienceId: "e", variationId: "second", decisionId: "d", contents: [target])

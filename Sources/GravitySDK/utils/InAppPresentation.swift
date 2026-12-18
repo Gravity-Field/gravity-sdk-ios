@@ -2,6 +2,24 @@ import Foundation
 
 /// UI-thread state for one SDK-owned presentation. Completion follows physical dismissal.
 internal final class InAppPresentation {
+    private var step: UUID?
+    private var stepRemoval = false
+    private var stepClosed = false
+    func beginStep() -> UUID? {
+        guard isOpen, step == nil else { return nil }
+        let token = UUID(); step = token
+        return token
+    }
+    func ownsStep(_ token: UUID) -> Bool { step == token && (isOpen || stepClosed) }
+    func beginStepRemoval(_ token: UUID) -> Bool {
+        guard step == token, isOpen else { return false }
+        stepRemoval = true
+        return true
+    }
+    func endStep(_ token: UUID) {
+        guard step == token else { return }
+        step = nil; stepRemoval = false; stepClosed = false
+    }
     private var isClosing = false
     private var result: Bool?
     private var removalWaiters: [(Bool) -> Void] = []
@@ -23,6 +41,7 @@ internal final class InAppPresentation {
     /// UIKit may remove the host without invoking an SDK close action.
     func removedExternally() {
         guard result == nil, !isClosing else { return }
+        step = nil
         isClosing = true
         willClose()
         result = true
@@ -39,11 +58,13 @@ internal final class InAppPresentation {
 
     func close(completion: @escaping (Bool) -> Void = { _ in }) {
         guard result == nil, !isClosing, canDismiss() else { completion(false); return }
+        if !stepRemoval { step = nil }
         isClosing = true
         willClose()
         performDismiss { [self] success in
             guard result == nil else { return }
             result = success
+            stepClosed = stepRemoval && success
             didDismiss(success)
             let waiters = removalWaiters; removalWaiters.removeAll()
             completion(success)

@@ -64,7 +64,8 @@ final class ModalCloseAppearanceTests: XCTestCase {
     @MainActor func testDisappearanceWhileHostRemainsAttachedDoesNotReportExternalRemoval() throws {
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()
-        let content = CampaignContent(contentId: "covered", deliveryMethod: .modal, contentType: "native", step: nil)
+        let content = CampaignContent(contentId: "covered", deliveryMethod: .modal, contentType: "native", step: nil,
+            variables: Variables(elements: [Element(type: .text, text: "Covered")]))
         let root = UIViewController()
         let window = UIWindow(frame: UIScreen.main.bounds)
         window.rootViewController = root
