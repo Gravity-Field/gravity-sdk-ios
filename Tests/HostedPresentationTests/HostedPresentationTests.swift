@@ -333,7 +333,8 @@ import UIKit
               label + " same campaign skipped while open")
 
         choose(campaignB)
-        sdk.triggerEvent(events: trigger, pageContext: page, viewController: root)
+        // Without an explicit root, the SDK resolves its own shown modal as topmost.
+        sdk.triggerEvent(events: trigger, pageContext: page)
         _ = await wait(5) { chooses() >= 3 }
         await pause(0.8)
         check(chooses() == 3, label + " different campaign was chosen (\(chooses()))")

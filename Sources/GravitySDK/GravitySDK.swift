@@ -832,7 +832,8 @@ public class GravitySDK {
                         GravityLogger.i(prefix: "Preparation", "Warning: deliveryMethod changed; skipping anchored content")
                         continue
                     }
-                    guard host.isCurrent, let controller = host.viewController else { return }
+                    guard host.isCurrent, let controller = host.viewController,
+                          !inAppPresentations.blocksTooltips, !(controller is GravityInAppHost) else { return }
                     if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return }
                     shown = presentationGate.present(reservation, contentIds: payload.contents.map(\.contentId) + [prepared.contentId]) {
                         self.showBackendContent(controller, prepared, campaign)
@@ -1258,7 +1259,8 @@ public class GravitySDK {
         if let reservation {
             // One in-app at a time: nothing opens while a controller is presented over the
             // screen, and a snackbar also waits for any SDK in-app, including a snackbar.
-            guard !viewController.isBeingPresented, viewController.presentedViewController == nil,
+            guard !inAppPresentations.blocksTooltips, !(viewController is GravityInAppHost),
+                  !viewController.isBeingPresented, viewController.presentedViewController == nil,
                   prepared.deliveryMethod != .snackBar || !inAppPresentations.containsOpen else { return false }
             if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return false }
             return presentationGate.present(reservation, contentIds: contentIds + [prepared.contentId]) {
