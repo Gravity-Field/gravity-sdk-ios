@@ -74,7 +74,8 @@ public struct GravityInlineSwiftUIView: View {
                         GravityElements(
                             content: content,
                             campaign: campaign,
-                            onClickCallback: { onClickModel in
+                            onClickCallback: { [openingID = contentState.openingID] onClickModel in
+                                guard contentState.isCurrent(openingID: openingID) else { return }
                                 guard
                                     let viewController =
                                         presentingViewControllerHolder.viewController
@@ -90,6 +91,9 @@ public struct GravityInlineSwiftUIView: View {
                                 )
                             }
                         )
+                        .environment(\.gravityContentIsCurrent, { [openingID = contentState.openingID] in
+                            contentState.isCurrent(openingID: openingID)
+                        })
                     }
                 }
                 .applyIf(style?.layoutWidth == .matchParent) {
@@ -143,6 +147,7 @@ public struct GravityInlineSwiftUIView: View {
             contentState.appear()
             loadContent()
         }, onUnmount: { contentState.disappear() }))
+        .onReceive(contentState.reloadRequested) { loadContent() }
         .onChange(of: pageContext) { newContext in
             pageContextHolder.latest = newContext
             contentState.pageContextChanged()
@@ -173,7 +178,7 @@ public struct GravityInlineSwiftUIView: View {
         let loadPageContext = pageContextHolder.latest ?? pageContext
         let task = Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: loadPageContext, rules: rules, forInlinePlacement: true)
+                selector: selector, pageContext: loadPageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation)
             await MainActor.run {
                 let campaign = result?.data.first
                 let content = campaign?.firstInlineRootContent()

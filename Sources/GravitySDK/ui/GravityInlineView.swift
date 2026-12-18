@@ -164,7 +164,8 @@ private struct GravityInlineContentView: View {
                         GravityElements(
                             content: content,
                             campaign: campaign,
-                            onClickCallback: { onClickModel in
+                            onClickCallback: { [openingID = contentState.openingID] onClickModel in
+                                guard contentState.isCurrent(openingID: openingID) else { return }
                                 guard let viewController = presentingViewController() else {
                                     return
                                 }
@@ -177,6 +178,9 @@ private struct GravityInlineContentView: View {
                                 )
                             }
                         )
+                        .environment(\.gravityContentIsCurrent, { [openingID = contentState.openingID] in
+                            contentState.isCurrent(openingID: openingID)
+                        })
                     }
                 }
                 .applyIf(style?.layoutWidth == .matchParent) {
@@ -233,6 +237,11 @@ private struct GravityInlineContentView: View {
                 loadContent(pageContext: pageContext, rules: pageContextProvider.rules)
             }
         }, onUnmount: { contentState.disappear() }))
+        .onReceive(contentState.reloadRequested) {
+            if let pageContext = pageContextProvider.pageContext {
+                loadContent(pageContext: pageContext, rules: pageContextProvider.rules)
+            }
+        }
         .onReceive(pageContextProvider.$pageContext.dropFirst()) { newContext in
             if let pageContext = newContext {
                 contentState.pageContextChanged()
@@ -261,7 +270,7 @@ private struct GravityInlineContentView: View {
         let sdk = GravitySDK.instance
         let task = Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: pageContext, rules: rules, forInlinePlacement: true)
+                selector: selector, pageContext: pageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation)
             await MainActor.run {
                 let campaign = result?.data.first
                 let content = campaign?.firstInlineRootContent()

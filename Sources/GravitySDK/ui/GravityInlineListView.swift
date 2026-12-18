@@ -114,18 +114,22 @@ private struct InlineListViewItem: Identifiable {
     let content: CampaignContent
     let pageContext: PageContext
     let impressions: InlineListCardImpressions
+    let isCurrent: () -> Bool
 
-    init(campaign: Campaign, content: CampaignContent, pageContext: PageContext) {
+    init(campaign: Campaign, content: CampaignContent, pageContext: PageContext, isCurrent: @escaping () -> Bool) {
         self.campaign = campaign
         self.content = content
         self.pageContext = pageContext
+        self.isCurrent = isCurrent
         let openingId = UUID()
         self.impressions = InlineListCardImpressions(onImpression: {
+            guard isCurrent() else { return }
             guard let action = content.variables?.onImpression?.action,
                   content.events?.contains(where: { $0.type == action }) == true else { return }
             if case .unknown = action { return }
             ContentEventService.instance.sendContentImpression(content, campaign)
         }, onVisible: {
+            guard isCurrent() else { return }
             guard let action = content.variables?.onVisibleImpression?.action,
                   content.events?.contains(where: { $0.type == action }) == true else { return }
             if case .unknown = action { return }
@@ -173,6 +177,11 @@ private struct GravityInlineListContentView: View {
                 loadContent(pageContext: pageContext, rules: pageContextProvider.rules)
             }
         }, onUnmount: { contentState.disappear() }))
+        .onReceive(contentState.reloadRequested) {
+            if let pageContext = pageContextProvider.pageContext {
+                loadContent(pageContext: pageContext, rules: pageContextProvider.rules)
+            }
+        }
         .onReceive(pageContextProvider.$pageContext.dropFirst()) { newContext in
             if let pageContext = newContext {
                 contentState.pageContextChanged()
@@ -201,7 +210,7 @@ private struct GravityInlineListContentView: View {
         let sdk = GravitySDK.instance
         let task = Task {
             let result = await sdk.getContentByGroupSelector(
-                groupSelector: groupSelector, pageContext: pageContext, rules: rules, forInlinePlacement: true)
+                groupSelector: groupSelector, pageContext: pageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation)
             await MainActor.run {
                 guard let result else {
                     if contentState.complete(load, value: nil, height: 0) {
@@ -213,7 +222,8 @@ private struct GravityInlineListContentView: View {
                 var contentItems: [InlineListViewItem] = []
                 for campaign in result.data {
                     for content in campaign.payload.flatMap(\.contents) where content.step == nil && content.isValidForInline {
-                        contentItems.append(InlineListViewItem(campaign: campaign, content: content, pageContext: pageContext))
+                        contentItems.append(InlineListViewItem(campaign: campaign, content: content, pageContext: pageContext,
+                            isCurrent: { [weak state = contentState] in state?.isCurrent(load) == true }))
                     }
                 }
                 contentItems = InlineListOrdering.sorted(contentItems, variables: { $0.content.variables })
@@ -279,6 +289,7 @@ private struct GravityInlineListItemView: View {
                     content: content,
                     campaign: campaign,
                     onClickCallback: { onClickModel in
+                        guard item.isCurrent() else { return }
                         guard let viewController = presentingViewController() else {
                             return
                         }
@@ -291,6 +302,7 @@ private struct GravityInlineListItemView: View {
                         )
                     }
                 )
+                .environment(\.gravityContentIsCurrent, item.isCurrent)
             }
             .frame(maxWidth: .infinity)
             .applyIf(style?.padding != nil) {

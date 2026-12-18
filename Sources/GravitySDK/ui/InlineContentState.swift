@@ -47,10 +47,11 @@ internal struct InlinePlacementLifecycle: UIViewRepresentable {
 }
 
 /// Shared lifecycle for every inline placement. Stale loads retry for the current
-/// identity; already rendered content stays until a normal reload. Access on the main thread.
+/// identity; completed content is cached only within its identity generation. Access on the main thread.
 internal final class InlineContentState<Value>: ObservableObject {
     struct Load: Equatable {
-        fileprivate let generation: UInt64
+        let generation: UInt64
+        fileprivate let owner: UInt64
         fileprivate let id = UUID()
     }
 
@@ -61,6 +62,9 @@ internal final class InlineContentState<Value>: ObservableObject {
     private(set) var pageContext: PageContext?
 
     private let sessions: SessionManager
+    let reloadRequested = PassthroughSubject<Void, Never>()
+    private var identityObserver: AnyCancellable?
+    private var completedGeneration: UInt64?
     private var active: Load?
     private var pendingTask: Task<Void, Never>?
     private var isMounted = false
@@ -68,11 +72,31 @@ internal final class InlineContentState<Value>: ObservableObject {
     private var visibleOpeningID: UUID?
     private var impressedOpeningID: UUID?
 
-    init(sessions: SessionManager = GravityRepository.instance.sessionManager) {
+    init(sessions: SessionManager = GravitySDK.instance.inlineSessions) {
         self.sessions = sessions
+        identityObserver = NotificationCenter.default.publisher(for: SessionManager.contentIdentityDidChange, object: sessions)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let staleActive = self.active.map { !self.sessions.isCurrent($0.generation) } ?? false
+                let staleCompleted = self.invalidateCompletedIdentity()
+                guard staleActive || staleCompleted else { return }
+                if staleActive { self.clear() }
+                guard self.isMounted else { return }
+                self.isLoading = true
+                self.reloadRequested.send()
+            }
     }
 
-    func appear() { isMounted = true }
+    func appear() {
+        isMounted = true
+        invalidateCompletedIdentity()
+    }
+
+    @discardableResult private func invalidateCompletedIdentity() -> Bool {
+        guard let completedGeneration, !sessions.isIdentityCurrent(completedGeneration) else { return false }
+        clear()
+        return true
+    }
 
     func disappear() {
         isMounted = false
@@ -82,11 +106,13 @@ internal final class InlineContentState<Value>: ObservableObject {
     func pageContextChanged() { clear() }
 
     func begin() -> Load? {
+        invalidateCompletedIdentity()
         guard isMounted, !completed else { return nil }
         if let active, sessions.isCurrent(active.generation) { return nil }
         pendingTask?.cancel()
         pendingTask = nil
-        let load = Load(generation: sessions.generation)
+        let snapshot = sessions.contentSnapshot()
+        let load = Load(generation: snapshot.generation, owner: snapshot.owner)
         active = load
         isLoading = true
         return load
@@ -107,6 +133,7 @@ internal final class InlineContentState<Value>: ObservableObject {
             return isMounted
         }
         completed = true
+        completedGeneration = load.owner
         openingID = load.id
         self.pageContext = pageContext
         self.value = value
@@ -117,7 +144,7 @@ internal final class InlineContentState<Value>: ObservableObject {
 
     /// Appearance belongs to the load, even when its rendered view is recreated.
     func markImpressed(openingID: UUID?) -> Bool {
-        guard let openingID, completed, value != nil, self.openingID == openingID,
+        guard let openingID, isCurrent(openingID: openingID), value != nil,
               impressedOpeningID != openingID else { return false }
         impressedOpeningID = openingID
         return true
@@ -125,14 +152,23 @@ internal final class InlineContentState<Value>: ObservableObject {
 
     /// Loaded state owns visibility, even if its rendered tracker is recreated.
     func markVisible(openingID: UUID?) -> Bool {
-        guard let openingID, completed, value != nil, self.openingID == openingID,
+        guard let openingID, isCurrent(openingID: openingID), value != nil,
               visibleOpeningID != openingID else { return false }
         visibleOpeningID = openingID
         return true
     }
 
+    func isCurrent(openingID: UUID?) -> Bool {
+        guard completed, let completedGeneration, sessions.isIdentityCurrent(completedGeneration) else { return false }
+        return openingID != nil && self.openingID == openingID
+    }
+
+    func isCurrent(_ load: Load) -> Bool { isCurrent(openingID: load.id) }
+
     func clear() {
         completed = false
+        completedGeneration = nil
+        openingID = nil
         active = nil
         pendingTask?.cancel()
         pendingTask = nil

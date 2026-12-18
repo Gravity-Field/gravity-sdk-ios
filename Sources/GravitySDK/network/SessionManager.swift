@@ -28,6 +28,7 @@ internal extension UserIdStorage {
 /// One session initializer per anonymous identity. Network work happens
 /// outside the lock; identity changes and synchronous storage mutations are atomic.
 internal final class SessionManager {
+    static let contentIdentityDidChange = Notification.Name("ai.gravityfield.GravitySDK.contentIdentityDidChange")
     struct Request {
         /// The content/custom-user generation: stale results cannot be shown.
         let generation: UInt64
@@ -49,6 +50,7 @@ internal final class SessionManager {
     private let lock = NSLock()
     private let storage: UserIdStorage
     private var version: UInt64 = 0
+    private var contentOwner: UInt64 = 0
     // Only reset/restore replace the device's anonymous identity.
     private var identityVersion: UInt64 = 0
     private var instanceVersion: UInt64 = 0
@@ -73,6 +75,9 @@ internal final class SessionManager {
     }
 
     var generation: UInt64 { scoped { version } }
+    var contentIdentity: UInt64 { scoped { contentOwner } }
+    func isIdentityCurrent(_ value: UInt64) -> Bool { scoped { contentOwner == value } }
+    func contentSnapshot() -> (generation: UInt64, owner: UInt64) { scoped { (version, contentOwner) } }
     var parkedRequestCount: Int { scoped { waiters.count } }
     func isCurrent(_ generation: UInt64) -> Bool { scoped { version == generation } }
 
@@ -94,11 +99,11 @@ internal final class SessionManager {
     /// its UID still belongs to this device until reset/restore changes identity.
     func invalidate() { scoped { invalidateContentLocked() } }
 
-    func invalidateInstance() {
+    func invalidateInstance(identityChanged: Bool = false) {
         scoped {
             instanceVersion &+= 1
             // A dispatched anonymous initializer still belongs to this device.
-            invalidateContentLocked()
+            invalidateContentLocked(identityChanged: identityChanged)
         }
     }
 
@@ -112,9 +117,16 @@ internal final class SessionManager {
         }
     }
 
-    private func invalidateContentLocked() {
+    private func invalidateContentLocked(identityChanged: Bool = true) {
         version &+= 1
         releaseWaiters()
+        guard identityChanged else { return }
+        contentOwner &+= 1
+        // Observers may read the generation, so notify after releasing the session lock.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            NotificationCenter.default.post(name: Self.contentIdentityDidChange, object: self)
+        }
     }
 
     private func invalidateLocked() {

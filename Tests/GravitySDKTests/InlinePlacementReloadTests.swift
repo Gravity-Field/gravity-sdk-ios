@@ -56,13 +56,75 @@ final class InlinePlacementReloadTests: XCTestCase {
         while !predicate(), Date() < end { try? await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(predicate(), file: file, line: line)
     }
-    private func content(height: Int) -> [[String: Any]] {
+    private func content(height: Int, id: String = "same") -> [[String: Any]] {
         [["payload": [["campaignId": "same", "experienceId": "e", "variationId": "v", "decisionId": "d", "contents": [[
-            "contentId": "same", "contentType": "native", "deliveryMethod": "inline", "templateSystemName": "inline-1",
-            "variables": ["frameUI": ["container": ["style": ["size": ["height": height]]]], "elements": [["type": "text", "text": "same content"]]]
+            "contentId": id, "contentType": "native", "deliveryMethod": "inline", "templateSystemName": "inline-1",
+            "variables": ["frameUI": ["container": ["style": ["size": ["height": height]]]], "elements": [["type": "text", "text": id]]]
         ]]]]]]
     }
     private func choose(_ server: RecordingServer) -> [RecordingServer.Request] { server.recorded.filter { $0.path == "/choose" } }
+
+    @MainActor func testIdentityChangeReloadsFinishedUIKitSwiftUIAndListWithSameParameters() async throws {
+        let savedUID = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(savedUID, forKey: "gravity_user_id") }
+        for placement in Placement.allCases {
+            for reset in [false, true] {
+                let fixture = TemporarySDKFixture()
+                let loaded = TestRequestRecorder<String>()
+                let server = try RecordingServer(); try await server.start()
+                let sdk = fixture.initialize(callback: {
+                    if let event = $0 as? ContentLoadEvent { loaded.append(event.content.contentId) }
+                }, proxyUrl: server.url)
+                sdk.setUser(userId: "old", sessionId: "session")
+                server.setResponseHandler { [self] request in
+                    let user = request.body["user"] as? [String: Any]
+                    let id = user?["custom"] as? String ?? "anonymous"
+                    return .init(json: ["user": ["uid": "anonymous", "ses": "session"], "data": content(height: 80, id: id)])
+                }
+                let config = Configuration()
+                let mounted = mount(placement, config)
+                defer { mounted.close(); server.stop(); withExtendedLifetime(fixture) {} }
+                await eventually { loaded.values == ["old"] }
+                sdk.setUser(userId: "old", sessionId: "session")
+                mounted.update(config)
+                try await Task.sleep(nanoseconds: 100_000_000)
+                XCTAssertEqual(choose(server).count, 1, "Same-user reuse stays cached")
+                if reset { try await sdk.resetUser() }
+                else { sdk.setUser(userId: "new", sessionId: "session") }
+                await eventually { loaded.values == ["old", reset ? "anonymous" : "new"] }
+                XCTAssertEqual(choose(server).count, 2, "\(placement), reset=\(reset)")
+                mounted.update(config)
+                try await Task.sleep(nanoseconds: 100_000_000)
+                XCTAssertEqual(choose(server).count, 2, "New user's completed placement stays cached")
+            }
+        }
+    }
+
+    @MainActor func testIdenticalInitializeKeepsEveryMountedPlacement() async throws {
+        for placement in Placement.allCases {
+            let fixture = TemporarySDKFixture()
+            let server = try RecordingServer(); try await server.start()
+            defer { server.stop(); withExtendedLifetime(fixture) {} }
+            var loads = 0, impressions = 0
+            let callback: GravityEventCallback = {
+                if $0 is ContentLoadEvent { loads += 1 }
+                if $0 is ContentImpressionEvent { impressions += 1 }
+            }
+            _ = fixture.initialize(callback: callback, proxyUrl: server.url)
+            server.setResponseHandler { [self] _ in .init(json: ["user": ["uid": "device", "ses": "session"], "data": content(height: 80)]) }
+            let config = Configuration()
+            let mounted = mount(placement, config); defer { mounted.close() }
+            await eventually { loads == 1 }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let originalImpressions = impressions
+            _ = fixture.initialize(callback: callback, proxyUrl: server.url)
+            mounted.update(config)
+            try await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertEqual(choose(server).count, 1, "\(placement)")
+            XCTAssertEqual(loads, 1, "\(placement)")
+            XCTAssertEqual(impressions, originalImpressions, "\(placement)")
+        }
+    }
 
     @MainActor func testNewContextReloadsOnceAndRenewsSingleImpression() async throws {
         for placement in Placement.allCases {

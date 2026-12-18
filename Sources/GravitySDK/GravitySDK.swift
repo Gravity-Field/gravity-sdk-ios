@@ -222,7 +222,7 @@ public class GravitySDK {
             previous?.presentationGate.reset()
             // Reject old choose configurations before session invalidation wakes waiters.
             previous?.repository.invalidateChooseInstance(nextInstanceID: next.chooseInstanceID)
-            previous?.repository.sessionManager.invalidateInstance()
+            previous?.repository.sessionManager.invalidateInstance(identityChanged: configurationChanged || previous?._user != nil || previous?.repository !== next.repository)
             previous?.formOpenings.invalidateForms()
             previous?.invalidateTooltip()
         }
@@ -459,6 +459,8 @@ public class GravitySDK {
             }
         }
     }
+
+    internal var inlineSessions: SessionManager { repository.sessionManager }
 
     private func identitySnapshot() -> (User?, UInt64) {
         presentationGate.scoped { (_user, repository.sessionManager.generation) }
@@ -1022,16 +1024,18 @@ public class GravitySDK {
     }
 
     internal func getContentBySelector(
-        selector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool
+        selector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool, expectedGeneration: UInt64? = nil
     ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
         let (requestUser, generation) = identitySnapshot()
+        guard expectedGeneration == nil || expectedGeneration == generation else { return nil }
+        let owner = repository.sessionManager.contentIdentity
         let config = SdkConfiguration.shared.snapshot
         guard let response = await repository.chooseBySelector(selector: selector, options: config.options,
             contentSettings: config.contentSettings, customerUser: requestUser, pageContext: pageContext,
             identityGeneration: generation, rules: rules, configuration: repository.configuration(for: self)), repository.sessionManager.isCurrent(generation) else { return nil }
-        let loaded = forInlinePlacement ? response.preparingInlineVisibility() : response
-        await sendContentLoaded(loaded)
+        let loaded = forInlinePlacement ? response.preparingInlineVisibility(isCurrent: { [sessions = repository.sessionManager] in sessions.isIdentityCurrent(owner) }) : response
+        await sendContentLoaded(loaded, isValid: { self.repository.sessionManager.isCurrent(expectedGeneration ?? generation) })
         return repository.sessionManager.isCurrent(generation) ? loaded : nil
     }
 
@@ -1075,11 +1079,13 @@ public class GravitySDK {
     }
 
     internal func getContentByGroupSelector(
-        groupSelector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool
+        groupSelector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool, expectedGeneration: UInt64? = nil
     ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
 
         let (requestUser, identityGeneration) = identitySnapshot()
+        guard expectedGeneration == nil || expectedGeneration == identityGeneration else { return nil }
+        let owner = repository.sessionManager.contentIdentity
         let config = SdkConfiguration.shared.snapshot
         guard
             let response = await repository.chooseByGroup(
@@ -1095,8 +1101,8 @@ public class GravitySDK {
         else { return nil }
 
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
-        let loaded = forInlinePlacement ? response.preparingInlineVisibility() : response
-        await sendContentLoaded(loaded)
+        let loaded = forInlinePlacement ? response.preparingInlineVisibility(isCurrent: { [sessions = repository.sessionManager] in sessions.isIdentityCurrent(owner) }) : response
+        await sendContentLoaded(loaded, isValid: { self.repository.sessionManager.isCurrent(identityGeneration) })
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         return loaded
     }
@@ -1468,7 +1474,7 @@ public class GravitySDK {
         return response
     }
 
-    private func sendContentLoaded(_ response: ContentResponse) async {
+    private func sendContentLoaded(_ response: ContentResponse, isValid: @escaping () -> Bool = { true }) async {
         await withTaskGroup(of: Void.self) { group in
             for campaign in response.data {
                 for payload in campaign.payload {
@@ -1476,7 +1482,7 @@ public class GravitySDK {
                         group.addTask {
                             self.contentEventService.sendContentLoaded(
                                 content,
-                                campaign
+                                campaign, isValid: isValid
                             )
                         }
                     }
@@ -2210,9 +2216,10 @@ public class GravitySDK {
         }
     }
 
-    internal func callbackTrackingEvent(_ event: TrackingEvent) {
+    internal func callbackTrackingEvent(_ event: TrackingEvent, isValid: @escaping () -> Bool = { true }) {
         Task {
             await MainActor.run {
+                guard isValid() else { return }
                 gravityEventCallback?(event)
             }
         }

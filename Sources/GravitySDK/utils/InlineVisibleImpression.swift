@@ -4,6 +4,8 @@ import Foundation
 /// Each placement fetch gets a fresh session, including coalesced responses.
 internal final class InlineVisibleImpression {
     let id = UUID()
+    let isCurrent: () -> Bool
+    init(isCurrent: @escaping () -> Bool = { true }) { self.isCurrent = isCurrent }
     private let lock = NSLock()
     private var reported = false
     private var notified = false
@@ -11,7 +13,7 @@ internal final class InlineVisibleImpression {
     /// The SDK callback belongs to appearance, independently of URL delivery.
     func claimCallback() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !notified else { return false }
+        guard isCurrent(), !notified else { return false }
         notified = true
         return true
     }
@@ -24,7 +26,7 @@ internal final class InlineVisibleImpression {
 
     func claim() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !reported else { return false }
+        guard isCurrent(), !reported else { return false }
         reported = true
         return true
     }
@@ -33,7 +35,7 @@ internal final class InlineVisibleImpression {
 extension ContentResponse {
     /// Prepare before load callbacks so the host can report visibility first.
     /// Copy per caller: the choose batcher can return one response to two placements.
-    func preparingInlineVisibility() -> ContentResponse {
+    func preparingInlineVisibility(isCurrent: @escaping () -> Bool = { true }) -> ContentResponse {
         ContentResponse(user: user, data: data.map { campaign in
             return Campaign(selector: campaign.selector, payload: campaign.payload.map { variation in
                 CampaignVariation(campaignId: variation.campaignId, experienceId: variation.experienceId,
@@ -41,7 +43,7 @@ extension ContentResponse {
                     contents: variation.contents.map { content in
                         var content = content
                         if content.step == nil, content.isValidForInline {
-                            content.inlineVisibleImpression = InlineVisibleImpression()
+                            content.inlineVisibleImpression = InlineVisibleImpression(isCurrent: isCurrent)
                         }
                         return content
                     })

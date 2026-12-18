@@ -82,6 +82,7 @@ struct ProductsGrid: View {
 }
 
 private struct ProductsGridCells: View {
+    @Environment(\.gravityContentIsCurrent) private var isCurrent
     let element: Element
     let slots: [Slot]
     let content: CampaignContent
@@ -125,7 +126,7 @@ private struct ProductsGridCells: View {
                                     .clipped()
                                     .contentShape(Rectangle())
                                     .overlay(ProductsGridVisibilityProbe(observer: visibility, onVisible: {
-                                        if impressions.insert(slotId: slot.slotId, index: cell.index, contentId: content.contentId) {
+                                        if isCurrent(), impressions.insert(slotId: slot.slotId, index: cell.index, contentId: content.contentId) {
                                             ProductEventService.instance.sendProductVisibleImpression(slot, content, campaign)
                                         }
                                     }).allowsHitTesting(false))

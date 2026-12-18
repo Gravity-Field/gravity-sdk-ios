@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct ContentCurrentKey: EnvironmentKey {
+    static let defaultValue: () -> Bool = { true }
+}
+
+extension EnvironmentValues {
+    var gravityContentIsCurrent: () -> Bool {
+        get { self[ContentCurrentKey.self] }
+        set { self[ContentCurrentKey.self] = newValue }
+    }
+}
+
 struct ContentVisibilityTracker<Content: View>: View {
     let content: CampaignContent
     let campaign: Campaign

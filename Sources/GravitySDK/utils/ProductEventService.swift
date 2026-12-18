@@ -29,23 +29,27 @@ internal class ProductEventService {
         _ campaign: Campaign,
         callbackTrackingEvent: Bool = true
     ) {
+        let isCurrent = content.inlineVisibleImpression?.isCurrent ?? { true }
+        guard isCurrent() else { return }
         if callbackTrackingEvent {
             GravitySDK.instance.callbackTrackingEvent(
-                ProductImpressionEvent(slot: slot, content: content, campaign: campaign)
+                ProductImpressionEvent(slot: slot, content: content, campaign: campaign), isValid: isCurrent
             )
         }
         
-        trackEngagement(action: .visibleImpression, slot: slot)
+        trackEngagement(action: .visibleImpression, slot: slot, isValid: isCurrent)
     }
 
     private func trackEngagement(
         action: ProductAction,
-        slot: Slot
+        slot: Slot,
+        isValid: @escaping () -> Bool = { true }
     ) {
         guard let event = slot.events?.first(where: { $0.type == action }) else {
             return
         }
         Task {
+            guard isValid() else { return }
             do {
                 try await repository.trackEngagementEvent(urls: event.urls)
             } catch {}

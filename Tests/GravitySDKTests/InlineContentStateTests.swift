@@ -10,7 +10,7 @@ private final class InlineMemoryStorage: UserIdStorage {
 }
 
 @MainActor struct InlineContentStateTests {
-    @Test func nilResponseIsCompletedUntilExplicitClear() throws {
+    @Test func nilResponseIsCachedOnlyForCurrentIdentity() throws {
         let sessions = SessionManager(storage: InlineMemoryStorage())
         let state = InlineContentState<String>(sessions: sessions)
         state.appear()
@@ -20,9 +20,8 @@ private final class InlineMemoryStorage: UserIdStorage {
         state.disappear()
         state.appear()
         #expect(state.begin() == nil)
-        // Completed placements, including empty ones, do not subscribe to identity changes.
         sessions.invalidate()
-        #expect(state.begin() == nil)
+        #expect(state.begin() != nil)
         state.clear()
         #expect(state.begin() != nil)
     }
@@ -159,7 +158,7 @@ private final class InlineMemoryStorage: UserIdStorage {
         #expect(!state.isLoading)
     }
 
-    @Test func alreadyRenderedContentStaysUntilNormalReload() async throws {
+    @Test func identityChangeInvalidatesAlreadyRenderedContent() async throws {
         let sessions = SessionManager(storage: InlineMemoryStorage())
         let state = InlineContentState<String>(sessions: sessions)
         state.appear()
@@ -168,14 +167,24 @@ private final class InlineMemoryStorage: UserIdStorage {
         #expect(state.value == "previous-user")
         try sessions.restoreUserId("new")
         await drainMainQueue()
-        #expect(state.value == "previous-user")
-        #expect(!state.isLoading)
-        #expect(state.height == 120)
-        #expect(state.begin() == nil)
-        state.clear()
+        #expect(state.value == nil)
+        #expect(state.isLoading)
+        #expect(state.height == 0)
         let current = try #require(state.begin())
         state.complete(current, value: "current-user", height: 80)
         #expect(state.value == "current-user")
+    }
+
+    @Test func staleIdentityCannotConsumeImpressionsBeforeUiInvalidation() throws {
+        let sessions = SessionManager(storage: InlineMemoryStorage())
+        let state = InlineContentState<String>(sessions: sessions)
+        state.appear()
+        let load = try #require(state.begin())
+        state.complete(load, value: "previous-user", height: 120)
+        let opening = try #require(state.openingID)
+        sessions.invalidate()
+        #expect(!state.markImpressed(openingID: opening))
+        #expect(!state.markVisible(openingID: opening))
     }
 
     @Test func delayedInvalidationCannotEraseARequestStartedForTheNewIdentity() async throws {

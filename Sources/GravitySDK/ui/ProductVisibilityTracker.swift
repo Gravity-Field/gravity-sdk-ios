@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ProductVisibilityTracker<Content: View>: View {
+    @Environment(\.gravityContentIsCurrent) private var isCurrent
     let slot: Slot
     let content: CampaignContent
     let campaign: Campaign
@@ -9,6 +10,7 @@ struct ProductVisibilityTracker<Content: View>: View {
     var body: some View {
         VisibilityDetector(
             onVisible: {
+                guard isCurrent() else { return }
                 ProductEventService.instance.sendProductVisibleImpression(
                     slot,
                     content,

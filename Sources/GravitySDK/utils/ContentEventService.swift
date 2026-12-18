@@ -13,16 +13,18 @@ internal class ContentEventService {
         _ content: CampaignContent,
         _ campaign: Campaign,
         callbackTrackingEvent: Bool = true,
-        delayTime: Int = 0
+        delayTime: Int = 0,
+        isValid: @escaping () -> Bool = { true }
     ) {
+        guard isValid() else { return }
         if callbackTrackingEvent {
             GravitySDK.instance.callbackTrackingEvent(
-                ContentLoadEvent(content: content, campaign: campaign, delayTime: delayTime)
+                ContentLoadEvent(content: content, campaign: campaign, delayTime: delayTime), isValid: isValid
             )
         }
         
         guard let onLoad = content.variables?.onLoad else { return }
-        trackEngagement(contentAction: onLoad, content: content)
+        trackEngagement(contentAction: onLoad, content: content, isValid: isValid)
     }
 
     func sendContentImpression(
@@ -136,12 +138,14 @@ internal class ContentEventService {
     private func trackEngagement(
         contentAction: ContentActionModel,
         content: CampaignContent,
-        apiKey: String? = nil
+        apiKey: String? = nil,
+        isValid: @escaping () -> Bool = { true }
     ) {
         guard let event = content.events?.first(where: { $0.type == contentAction.action }) else {
             return
         }
         Task {
+            guard isValid() else { return }
             do {
                 if let apiKey { try await repository.trackEngagementEvent(urls: event.urls, apiKey: apiKey) }
                 else { try await repository.trackEngagementEvent(urls: event.urls) }
