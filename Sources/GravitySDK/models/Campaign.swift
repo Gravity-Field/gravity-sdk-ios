@@ -23,6 +23,13 @@ public struct Campaign: Decodable {
 }
 
 extension Campaign {
+    /// Select the root first; invalid products reject that placement rather than
+    /// falling through to a later root, matching Flutter inline selection.
+    func firstInlineRootContent() -> CampaignContent? {
+        guard let content = firstRootContent(), content.isValidForInline else { return nil }
+        return content
+    }
+
     func firstRootContent() -> CampaignContent? {
         payload.lazy.flatMap(\.contents).first { $0.step == nil }
     }

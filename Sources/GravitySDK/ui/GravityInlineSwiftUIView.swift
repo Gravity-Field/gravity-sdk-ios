@@ -48,7 +48,7 @@ public struct GravityInlineSwiftUIView: View {
 
     private var style: Style? {
         guard let campaign = campaign,
-            let content = campaign.firstRootContent()
+            let content = campaign.firstInlineRootContent()
         else { return nil }
         return content.variables?.frameUI?.container.style
     }
@@ -66,7 +66,7 @@ public struct GravityInlineSwiftUIView: View {
             if isLoading, let loader = loader {
                 loader
             } else if let campaign = campaign,
-                let content = campaign.firstRootContent()
+                let content = campaign.firstInlineRootContent()
             {
                 ContentVisibilityTracker(content: content, campaign: campaign, openingId: contentState.openingID,
                                          firstVisible: contentState.markVisible) {
@@ -176,7 +176,7 @@ public struct GravityInlineSwiftUIView: View {
                 selector: selector, pageContext: loadPageContext, rules: rules)
             await MainActor.run {
                 let campaign = result?.data.first
-                let content = campaign?.firstRootContent()
+                let content = campaign?.firstInlineRootContent()
                 let backendHeight = content?.variables?.frameUI?.container.style?.size?.height
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
                 if contentState.complete(load, value: campaign, height: height, pageContext: loadPageContext) {

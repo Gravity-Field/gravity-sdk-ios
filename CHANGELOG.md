@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Hide inline placements whose products have no slots.
 - Truncate fractional response integers without discarding valid content.
 - Count single inline impressions once per content load.
 - Show only the first unnumbered content in inline placements.

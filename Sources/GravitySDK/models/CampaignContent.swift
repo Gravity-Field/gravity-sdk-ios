@@ -65,6 +65,10 @@ public struct CampaignContent: Decodable {
         }
     }
 
+    internal var isValidForInline: Bool {
+        products == nil || products?.slots?.isEmpty == false
+    }
+
     /// Raw `variables` object of this content, including keys with no typed
     /// counterpart in `Variables`. Empty when the content has no variables.
     public var rawVariables: [String: JSONValue] {

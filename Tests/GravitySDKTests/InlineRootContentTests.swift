@@ -143,6 +143,71 @@ import UIKit
         }
     }
 
+    func testEveryPlacementRejectsEmptyProductsIncludingCompanionElements() async throws {
+        for placement in Placement.allCases {
+            for slots in [nil, NSNull(), []] as [Any?] {
+                for companion in [false, true] {
+                    let fixture = TemporarySDKFixture()
+                    var loads = 0, impressions = 0
+                    let sdk = fixture.initialize { event in
+                        if event is ContentLoadEvent { loads += 1 }
+                        if event is ContentImpressionEvent || event is ContentVisibleImpressionEvent || event is ProductImpressionEvent { impressions += 1 }
+                    }
+                    let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+                    sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+                    var empty = content("empty")
+                    var products: [String: Any] = ["strategyId": "s", "fallback": false]
+                    products["slots"] = slots
+                    empty["products"] = products
+                    var variables = empty["variables"] as! [String: Any]
+                    variables["onLoad"] = ["action": "load"]
+                    variables["elements"] = companion ? [["type": "products_container"], ["type": "text", "text": "companion"]] : [["type": "products_container"]]
+                    empty["variables"] = variables
+                    var campaigns = answer([empty], base: server.url)
+                    var variation = (campaigns[0]["payload"] as! [[String: Any]])[0]
+                    var loadedContent = (variation["contents"] as! [[String: Any]])[0]
+                    var events = loadedContent["events"] as! [[String: Any]]
+                    events.append(["type": "load", "urls": [server.url + "/load"]])
+                    loadedContent["events"] = events; variation["contents"] = [loadedContent]; campaigns[0]["payload"] = [variation]
+                    server.reset(content: campaigns)
+                    let mounted = mount(placement); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+                    await wait { loads == 1 && server.recorded.contains { $0.path == "/load" } }
+                    try await Task.sleep(nanoseconds: 150_000_000)
+                    XCTAssertEqual(impressions, 0, "\(placement), companion=\(companion)")
+                    XCTAssertEqual(mounted.fittingHeight?() ?? mounted.view.intrinsicContentSize.height, 0, accuracy: 0.5)
+                    XCTAssertFalse(server.recorded.contains { $0.path.hasPrefix("/i/") || $0.path.hasPrefix("/v/") })
+                }
+            }
+        }
+    }
+
+    func testNullProductsRemainsValidInEveryPlacement() async throws {
+        for placement in Placement.allCases {
+            let fixture = TemporarySDKFixture(); var visible = 0
+            let sdk = fixture.initialize { if $0 is ContentVisibleImpressionEvent { visible += 1 } }
+            let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+            sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+            var root = content("valid"); root["products"] = NSNull()
+            server.reset(content: answer([root], base: server.url))
+            let mounted = mount(placement); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+            await wait { visible == 1 && server.recorded.contains { $0.path == "/v/valid" } && server.recorded.contains { $0.path == "/i/valid" } }
+            XCTAssertEqual(mounted.fittingHeight?() ?? mounted.view.intrinsicContentSize.height, 100, accuracy: 0.5)
+        }
+    }
+
+    func testListKeepsValidCampaignBesideRejectedEmptyProducts() async throws {
+        let fixture = TemporarySDKFixture(); var visible: [String] = []
+        let sdk = fixture.initialize { if let event = $0 as? ContentVisibleImpressionEvent { visible.append(event.content.contentId) } }
+        let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        var empty = content("empty", height: 300)
+        empty["products"] = ["strategyId": "s", "fallback": false, "slots": []]
+        server.reset(content: answer([empty], base: server.url) + answer([content("valid")], base: server.url))
+        let mounted = mount(.list); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+        await wait { visible == ["valid"] && server.recorded.contains { $0.path == "/v/valid" } && server.recorded.contains { $0.path == "/i/valid" } }
+        XCTAssertEqual(mounted.view.intrinsicContentSize.height, 100, accuracy: 0.5)
+    }
+
     func testEveryPlacementTreatsNumberedOnlyCampaignAsEmpty() async throws {
         for placement in Placement.allCases {
             let fixture = TemporarySDKFixture(); var impressions = 0
