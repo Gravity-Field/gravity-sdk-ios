@@ -261,7 +261,7 @@ private struct GravityInlineContentView: View {
         let sdk = GravitySDK.instance
         let task = Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: pageContext, rules: rules)
+                selector: selector, pageContext: pageContext, rules: rules, forInlinePlacement: true)
             await MainActor.run {
                 let campaign = result?.data.first
                 let content = campaign?.firstInlineRootContent()

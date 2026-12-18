@@ -46,19 +46,24 @@ internal class ContentEventService {
         callbackTrackingEvent: Bool = true,
         openingId: UUID? = nil
     ) {
+        let visibility = content.inlineVisibleImpression
         let sdk = GravitySDK.instance
-        sdk.presentationGate.visible(contentId: content.contentId)
-        if callbackTrackingEvent {
+        if callbackTrackingEvent, visibility?.claimCallback() ?? true {
             sdk.callbackTrackingEvent(ContentVisibleImpressionEvent(content: content, campaign: campaign))
         }
+        if let visibility, !visibility.claim() { return }
+        let scope = visibility?.id ?? openingId
+        sdk.presentationGate.visible(contentId: content.contentId)
         // Visibility is a tracking event even when no custom onVisible action is configured.
         let action = content.variables?.onVisibleImpression?.action ?? .visibleImpression
         guard let event = content.events?.first(where: { $0.type == action }), !event.urls.isEmpty else {
+            visibility?.release()
             GravityLogger.e("ContentEvent", "Visible impression has no tracking URL")
             return
         }
         Task {
-            let result = await sdk.visibleImpressionDelivery.deliverReportingFailure(urls: event.urls, scope: openingId)
+            let result = await sdk.visibleImpressionDelivery.deliverReportingFailure(urls: event.urls, scope: scope)
+            if !result.delivered { visibility?.release() }
             if result.delivered {
                 if action != .visibleImpression { return }
                 sdk.presentationGate.acknowledged(contentId: content.contentId)

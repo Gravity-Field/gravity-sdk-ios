@@ -173,7 +173,7 @@ public struct GravityInlineSwiftUIView: View {
         let loadPageContext = pageContextHolder.latest ?? pageContext
         let task = Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: loadPageContext, rules: rules)
+                selector: selector, pageContext: loadPageContext, rules: rules, forInlinePlacement: true)
             await MainActor.run {
                 let campaign = result?.data.first
                 let content = campaign?.firstInlineRootContent()

@@ -1,6 +1,7 @@
 import Foundation
 
 public struct CampaignContent: Decodable {
+    internal var inlineVisibleImpression: InlineVisibleImpression?
     public let contentId: String
     public let templateSystemName: TemplateSystemName?
     public let deliveryMethod: DeliveryMethod

@@ -1005,14 +1005,21 @@ public class GravitySDK {
         pageContext: PageContext,
         rules: [RtRule]? = nil
     ) async -> ContentResponse? {
+        await getContentBySelector(selector: selector, pageContext: pageContext, rules: rules, forInlinePlacement: false)
+    }
+
+    internal func getContentBySelector(
+        selector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool
+    ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
         let (requestUser, generation) = identitySnapshot()
         let config = SdkConfiguration.shared.snapshot
         guard let response = await repository.chooseBySelector(selector: selector, options: config.options,
             contentSettings: config.contentSettings, customerUser: requestUser, pageContext: pageContext,
             identityGeneration: generation, rules: rules, configuration: repository.configuration(for: self)), repository.sessionManager.isCurrent(generation) else { return nil }
-        await sendContentLoaded(response)
-        return repository.sessionManager.isCurrent(generation) ? response : nil
+        let loaded = forInlinePlacement ? response.preparingInlineVisibility() : response
+        await sendContentLoaded(loaded)
+        return repository.sessionManager.isCurrent(generation) ? loaded : nil
     }
 
     /// Same as `getContentBySelector`, plus the raw JSON of the same response,
@@ -1051,6 +1058,12 @@ public class GravitySDK {
         pageContext: PageContext,
         rules: [RtRule]? = nil
     ) async -> ContentResponse? {
+        await getContentByGroupSelector(groupSelector: groupSelector, pageContext: pageContext, rules: rules, forInlinePlacement: false)
+    }
+
+    internal func getContentByGroupSelector(
+        groupSelector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool
+    ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
 
         let (requestUser, identityGeneration) = identitySnapshot()
@@ -1069,9 +1082,10 @@ public class GravitySDK {
         else { return nil }
 
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
-        await sendContentLoaded(response)
+        let loaded = forInlinePlacement ? response.preparingInlineVisibility() : response
+        await sendContentLoaded(loaded)
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
-        return response
+        return loaded
     }
 
     private func handleCampaignIdsResponse(

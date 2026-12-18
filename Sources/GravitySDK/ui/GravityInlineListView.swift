@@ -201,7 +201,7 @@ private struct GravityInlineListContentView: View {
         let sdk = GravitySDK.instance
         let task = Task {
             let result = await sdk.getContentByGroupSelector(
-                groupSelector: groupSelector, pageContext: pageContext, rules: rules)
+                groupSelector: groupSelector, pageContext: pageContext, rules: rules, forInlinePlacement: true)
             await MainActor.run {
                 guard let result else {
                     if contentState.complete(load, value: nil, height: 0) {

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Share inline visible impressions between host and SDK reports per load.
 - Hide inline placements whose products have no slots.
 - Truncate fractional response integers without discarding valid content.
 - Count single inline impressions once per content load.
