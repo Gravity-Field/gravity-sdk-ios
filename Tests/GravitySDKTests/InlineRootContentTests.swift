@@ -106,7 +106,7 @@ import UIKit
     }
 
     private func assertRootSelection(acrossVariations: Bool) async throws {
-        for placement in Placement.allCases {
+        for placement in [Placement.uikit, .swiftui] {
             let fixture = TemporarySDKFixture()
             var impressions: [String] = [], visible: [String] = []
             let sdk = fixture.initialize { event in
@@ -208,6 +208,62 @@ import UIKit
         XCTAssertEqual(mounted.view.intrinsicContentSize.height, 100, accuracy: 0.5)
     }
 
+    func testListIncludesEveryValidRootAcrossPayloadsAndStablySortsByIndex() async throws {
+        let fixture = TemporarySDKFixture()
+        var visible: [String] = [], impressions: [String: Int] = [:], loaded: [ContentLoadEvent] = []
+        let sdk = fixture.initialize { event in
+            if let event = event as? ContentVisibleImpressionEvent { visible.append(event.content.contentId) }
+            if let event = event as? ContentImpressionEvent { impressions[event.content.contentId, default: 0] += 1 }
+            if let event = event as? ContentLoadEvent { loaded.append(event) }
+        }
+        let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        func ranked(_ id: String, index: Any?) -> [String: Any] {
+            var card = content(id)
+            var variables = card["variables"] as! [String: Any]
+            variables["index"] = index
+            card["variables"] = variables
+            return card
+        }
+        var empty = content("empty", height: 300)
+        empty["products"] = ["strategyId": "s", "fallback": false, "slots": []]
+        var campaigns = answer([empty, ranked("last", index: 2), content("step", step: 0), ranked("null", index: NSNull())], base: server.url)
+        let later = answer([ranked("first", index: -1), ranked("missing", index: nil)], base: server.url)
+        campaigns[0]["payload"] = (campaigns[0]["payload"] as! [[String: Any]]) + (later[0]["payload"] as! [[String: Any]])
+        campaigns += answer([ranked("tie", index: 0)], base: server.url)
+        server.reset(content: campaigns)
+        let mounted = mount(.list); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+        await wait { visible == ["first"] }
+        XCTAssertEqual(mounted.view.intrinsicContentSize.height, 100, accuracy: 0.5)
+        func scrolls(_ view: UIView) -> [UIScrollView] {
+            (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
+        }
+        let scroll = try XCTUnwrap(scrolls(mounted.view).first)
+        let expected = ["first", "null", "missing", "tie", "last"]
+        await wait { scroll.contentSize.width >= 1000 }
+        for (position, id) in expected.enumerated() {
+            scroll.setContentOffset(CGPoint(x: position * 200, y: 0), animated: false)
+            await wait { visible.contains(id) && server.recorded.contains { $0.path == "/v/" + id } }
+        }
+        XCTAssertEqual(visible, expected)
+        mounted.remount(); mounted.refresh()
+        for position in expected.indices.reversed() {
+            scroll.setContentOffset(CGPoint(x: position * 200, y: 0), animated: false)
+            try await Task.sleep(nanoseconds: 40_000_000)
+        }
+        for event in loaded where expected.contains(event.content.contentId) {
+            sdk.sendContentEngagement(engagement: ContentVisibleImpressionEngagement(content: event.content, campaign: event.campaign))
+        }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(visible, expected)
+        XCTAssertEqual(server.recorded.filter { $0.path == "/choose" }.count, 1)
+        for id in expected {
+            XCTAssertEqual(impressions[id], 1, id)
+            XCTAssertEqual(server.recorded.filter { $0.path == "/v/" + id }.count, 1, id)
+            XCTAssertEqual(server.recorded.filter { $0.path == "/i/" + id }.count, 1, id)
+        }
+    }
+
     func testEveryPlacementTreatsNumberedOnlyCampaignAsEmpty() async throws {
         for placement in Placement.allCases {
             let fixture = TemporarySDKFixture(); var impressions = 0
@@ -224,5 +280,66 @@ import UIKit
             XCTAssertEqual(impressions, 0, "\(placement)")
             XCTAssertEqual(mounted.fittingHeight?() ?? mounted.view.intrinsicContentSize.height, 0, accuracy: 0.5, "\(placement)")
         }
+    }
+
+    func testListProductsKeepTheirContentAndCampaignAcrossScrollAndRemount() async throws {
+        let fixture = TemporarySDKFixture()
+        let builder = InlineRootProductBuilder()
+        var products: [String: Int] = [:]
+        let sdk = GravitySDK(apiKey: fixture.apiKey, section: fixture.section, gravityEventCallback: { event in
+            if let event = event as? ProductImpressionEvent {
+                products[event.content.contentId, default: 0] += 1
+                XCTAssertEqual(event.campaign.selector, "owner")
+            }
+        }, productViewBuilder: builder, productFilter: nil, uiSettings: nil,
+            visibleImpressionStore: VisibleImpressionStore(fileURL: fixture.root.appendingPathComponent("visible.json")))
+        fixture.initialize(sdk)
+        let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        let cards = ["a", "b"].map { id -> [String: Any] in
+            var card = content(id, height: 200)
+            var variables = card["variables"] as! [String: Any]
+            variables["elements"] = [["type": "products-container", "style": ["productContainerType": "grid", "gridSettings": ["columns": 1]]]]
+            card["variables"] = variables
+            card["products"] = ["strategyId": "s", "fallback": false, "slots": [["item": [:], "strId": 1, "slotId": "same", "fallback": false,
+                "events": [["type": "visible_impression", "urls": [server.url + "/product/i/" + id]],
+                           ["type": "click", "urls": [server.url + "/product/c/" + id]]]]]]
+            return card
+        }
+        var campaigns = answer(cards, base: server.url); campaigns[0]["selector"] = "owner"
+        server.reset(content: campaigns)
+        let mounted = mount(.list); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+        await wait { products["a"] == 1 }
+        func scrolls(_ view: UIView) -> [UIScrollView] {
+            (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
+        }
+        let scroll = try XCTUnwrap(scrolls(mounted.view).first)
+        scroll.setContentOffset(CGPoint(x: 200, y: 0), animated: false)
+        await wait { products["b"] == 1 }
+        mounted.remount(); mounted.refresh()
+        scroll.setContentOffset(.zero, animated: false)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(products, ["a": 1, "b": 1])
+        for id in ["a", "b"] {
+            let button = try XCTUnwrap(builder.buttons[id])
+            button.sendActions(for: .touchUpInside)
+            await wait { server.recorded.contains { $0.path == "/product/c/" + id } }
+            XCTAssertEqual(server.recorded.filter { $0.path == "/product/c/" + id }.count, 1)
+            XCTAssertEqual(server.recorded.filter { $0.path == "/product/i/" + id }.count, 1)
+        }
+    }
+}
+
+private final class InlineRootProductBuilder: LegacyProductViewBuilder {
+    var buttons: [String: UIButton] = [:]
+    func createView(slot: Slot, content: CampaignContent, campaign: Campaign) -> UIView {
+        let button = UIButton(type: .system)
+        button.setTitle(content.contentId, for: .normal)
+        button.addAction(UIAction { _ in
+            XCTAssertEqual(campaign.selector, "owner")
+            GravitySDK.instance.sendProductEngagement(engagement: ProductClickEngagement(slot: slot, content: content, campaign: campaign))
+        }, for: .touchUpInside)
+        buttons[content.contentId] = button
+        return button
     }
 }

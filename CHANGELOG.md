@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Show every valid inline list root in stable index order.
 - Share inline visible impressions between host and SDK reports per load.
 - Hide inline placements whose products have no slots.
 - Truncate fractional response integers without discarding valid content.

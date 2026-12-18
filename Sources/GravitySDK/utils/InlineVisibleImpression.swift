@@ -35,15 +35,13 @@ extension ContentResponse {
     /// Copy per caller: the choose batcher can return one response to two placements.
     func preparingInlineVisibility() -> ContentResponse {
         ContentResponse(user: user, data: data.map { campaign in
-            var foundRoot = false
             return Campaign(selector: campaign.selector, payload: campaign.payload.map { variation in
                 CampaignVariation(campaignId: variation.campaignId, experienceId: variation.experienceId,
                     variationId: variation.variationId, decisionId: variation.decisionId,
                     contents: variation.contents.map { content in
                         var content = content
-                        if !foundRoot, content.step == nil {
-                            foundRoot = true
-                            if content.isValidForInline { content.inlineVisibleImpression = InlineVisibleImpression() }
+                        if content.step == nil, content.isValidForInline {
+                            content.inlineVisibleImpression = InlineVisibleImpression()
                         }
                         return content
                     })
