@@ -148,7 +148,7 @@ public struct OnClickModel: Decodable {
         } else {
             action = candidate
             copyData = try c.decodeIfPresent(String.self, forKey: .copyData)
-            step = try c.decodeIfPresent(Int.self, forKey: .step)
+            step = try c.decodeResponseIntegerIfPresent(forKey: .step)
             itemId = try c.decodeIfPresent(String.self, forKey: .itemId)
             url = try c.decodeIfPresent(String.self, forKey: .url)
             type = try c.decodeIfPresent(FollowUrlType.self, forKey: .type) ?? .browser

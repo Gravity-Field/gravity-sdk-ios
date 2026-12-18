@@ -47,7 +47,7 @@ public struct CampaignContent: Decodable {
         templateSystemName = try container.decodeIfPresent(TemplateSystemName.self, forKey: .templateSystemName)
         deliveryMethod = try container.decode(DeliveryMethod.self, forKey: .deliveryMethod)
         contentType = try container.decode(String.self, forKey: .contentType)
-        step = try container.decodeIfPresent(Int.self, forKey: .step)
+        step = try container.decodeResponseIntegerIfPresent(forKey: .step)
         variables = try container.decodeIfPresent(Variables.self, forKey: .variables)
         products = try container.decodeIfPresent(Products.self, forKey: .products)
         custom = try container.decodeIfPresent(CustomModel.self, forKey: .custom)

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Truncate fractional response integers without discarding valid content.
 - Count single inline impressions once per content load.
 - Show only the first unnumbered content in inline placements.
 - Keep form answers safe from unknown-action buttons until submission, then allow thank-you windows to close.

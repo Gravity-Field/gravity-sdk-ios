@@ -34,8 +34,8 @@ public struct Products: Decodable {
         self.strategyId = try container.decode(String.self, forKey: .strategyId)
         self.fallback = try container.decode(Bool.self, forKey: .fallback)
         self.name = try container.decodeIfPresent(String.self, forKey: .name)
-        self.pageNumber = try container.decodeIfPresent(Int.self, forKey: .pageNumber)
-        self.countPages = try container.decodeIfPresent(Int.self, forKey: .countPages)
+        self.pageNumber = try container.decodeResponseIntegerIfPresent(forKey: .pageNumber)
+        self.countPages = try container.decodeResponseIntegerIfPresent(forKey: .countPages)
 
         var decodedSlots: [Slot]?
         if container.contains(.slots), try !container.decodeNil(forKey: .slots) {
@@ -68,7 +68,7 @@ public struct Slot: Decodable {
         self.item = itemContainer.mapValues { $0.value }
 
         self.fallback = try container.decode(Bool.self, forKey: .fallback)
-        self.strId = try container.decode(Int.self, forKey: .strId)
+        self.strId = try container.decodeResponseInteger(forKey: .strId)
         self.slotId = try container.decodeIfPresent(String.self, forKey: .slotId)
         if container.contains(.events), try !container.decodeNil(forKey: .events) {
             events = try container.decodeValidArray(ProductEvent.self, forKey: .events, unit: "event")
