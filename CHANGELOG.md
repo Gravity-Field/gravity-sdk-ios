@@ -1,39 +1,14 @@
 # Changelog
 
-## Unreleased
-- Skip placeholder-addressed roots in single inline placements.
-- Show every valid inline list root in stable index order.
-- Share inline visible impressions between host and SDK reports per load.
-- Hide inline placements whose products have no slots.
-- Truncate fractional response integers without discarding valid content.
-- Count single inline impressions once per content load.
-- Show only the first unnumbered content in inline placements.
-- Keep form answers safe from unknown-action buttons until submission, then allow thank-you windows to close.
-- Register for push notifications after permission is granted.
-- Reload UIKit inline placements when their selector changes.
-- Honor button dismissal for unknown and snackbar submit actions without sending extra tracking.
-- Retry transient engagement delivery failures without repeating successful URLs.
-- Count grid product impressions when slot IDs are missing.
-- Find open-step destinations across campaign variations.
-- Keep the selected item when tapping content inside an item card.
-- Reload inline content when the page context changes.
-- Request the updated selector when SwiftUI inline content changes.
-- Skip malformed tracking events while keeping usable content and events.
-- Keep waiting visits on their original configuration.
-- Track each inline-list card impression once per list load.
-- Keep valid products when individual product slots are malformed.
-- Try the next automatic campaign when root content is empty.
-- Prevent stale automatic content from appearing.
-- Skip malformed response entries while keeping valid content.
-- Add tooltip campaigns attached to a screen element: `GravityAnchorView` and `GravityAnchorSwiftUIView`, plus `fetchAnchorContent`.
-- Tooltips follow the anchor while scrolling, hide with it, and close on a tap, Escape, `autoDismissSeconds` or `dismissInApp`.
-- `lockPresentation` also applies to tooltips.
-- Add public enum case `DeliveryMethod.tooltip`; exhaustive switches in host apps must handle the new case.
-- Compatible pending content requests are combined into one /choose request and deduplicated; each caller still gets its own result.
-- Content requests already sent keep their user and session across a repeated initialize or identity change.
-- Added in-app forms with text inputs, option selectors, conditional visibility, validation and queued submission events.
-- Added support for form steps, close, URL and deeplink effects with keyboard-aware layouts.
-- Added public enum cases `Action.submitForm`, `ElementType.textInput` and `ElementType.optionSelect`; exhaustive switches in host apps must handle these cases.
+## 1.5.0
+
+- Added tooltip support (new `DeliveryMethod.tooltip` value).
+- Added anchors that tooltips attach to: `GravityAnchorView`, `GravityAnchorSwiftUIView`, `fetchAnchorContent`.
+- Added in-app form support (new `Action.submitForm`, `ElementType.textInput` and `ElementType.optionSelect` values).
+- Added batching: content requests made at the same time are sent to the server as one request.
+- Adjusted inline impression counting to prevent duplicates when returning to a screen and when both the app and the SDK report a visible impression.
+- Fixed loss of events and impressions on network errors and malformed server responses.
+- Fixed push notification registration after permission is granted.
 
 ## 1.4.0
 
