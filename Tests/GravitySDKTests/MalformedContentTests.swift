@@ -2,6 +2,18 @@ import XCTest
 @testable import GravitySDK
 
 final class MalformedContentTests: XCTestCase {
+    func testNumericPlaceholderIdKeepsContent() throws {
+        var numeric = content()
+        numeric["contentId"] = "numeric"
+        numeric["placeholderId"] = 7
+        let response = try decode([["payload": [variation(contents: [numeric, content()])]]])
+        let campaign = try XCTUnwrap(response.data.first)
+        let contents = try XCTUnwrap(campaign.payload.first?.contents)
+        XCTAssertEqual(contents.map(\.contentId), ["numeric", "good"])
+        XCTAssertNil(contents.first?.placeholderId)
+        XCTAssertEqual(campaign.firstInlineRootContent()?.contentId, "numeric")
+    }
+
     func testMalformedObjectsDropOnlyTheirContent() throws {
         let malformed: [Any] = ["bad", 42, true, ["bad"]]
         for field in ["variables", "products", "frameUI", "style", "onClick", "events", "eventsField"] {

@@ -7,6 +7,7 @@ public struct CampaignContent: Decodable {
     public let deliveryMethod: DeliveryMethod
     public let contentType: String
     public let step: Int?
+    internal let placeholderId: String?
     public let variables: Variables?
     public let products: Products?
     public let items: [Item]?
@@ -30,6 +31,7 @@ public struct CampaignContent: Decodable {
         self.deliveryMethod = deliveryMethod
         self.contentType = contentType
         self.step = step
+        self.placeholderId = nil
         self.variables = variables
         self.products = products
         self.items = items
@@ -38,7 +40,7 @@ public struct CampaignContent: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case contentId, templateSystemName, deliveryMethod, contentType, step
+        case contentId, templateSystemName, deliveryMethod, contentType, step, placeholderId
         case variables, products, items, custom, events
     }
 
@@ -49,6 +51,7 @@ public struct CampaignContent: Decodable {
         deliveryMethod = try container.decode(DeliveryMethod.self, forKey: .deliveryMethod)
         contentType = try container.decode(String.self, forKey: .contentType)
         step = try container.decodeResponseIntegerIfPresent(forKey: .step)
+        placeholderId = (try? container.decodeIfPresent(String.self, forKey: .placeholderId)) ?? nil
         variables = try container.decodeIfPresent(Variables.self, forKey: .variables)
         products = try container.decodeIfPresent(Products.self, forKey: .products)
         custom = try container.decodeIfPresent(CustomModel.self, forKey: .custom)

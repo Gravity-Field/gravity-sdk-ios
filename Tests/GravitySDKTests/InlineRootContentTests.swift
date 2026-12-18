@@ -282,6 +282,83 @@ import UIKit
         }
     }
 
+    func testSinglePlacementsSkipPlaceholderRootsAcrossPayloads() async throws {
+        for placement in [Placement.uikit, .swiftui] {
+            let fixture = TemporarySDKFixture(); var visible: [String] = [], loads = 0
+            let sdk = fixture.initialize { event in
+                if let event = event as? ContentVisibleImpressionEvent { visible.append(event.content.contentId) }
+                if event is ContentLoadEvent { loads += 1 }
+            }
+            let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+            sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+            var addressed = content("addressed", height: 300); addressed["placeholderId"] = "p"
+            var emptyAddress = content("empty-address", height: 300); emptyAddress["placeholderId"] = ""
+            var root = content("root"); root["placeholderId"] = NSNull()
+            var campaigns = answer([addressed, emptyAddress, content("step", step: 0)], base: server.url)
+            let later = answer([root, content("later", height: 200)], base: server.url)
+            campaigns[0]["payload"] = (campaigns[0]["payload"] as! [[String: Any]]) + (later[0]["payload"] as! [[String: Any]])
+            server.reset(content: campaigns)
+            let mounted = mount(placement); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+            await wait { visible == ["root"] && loads == 5 }
+            XCTAssertEqual(mounted.fittingHeight?() ?? mounted.view.intrinsicContentSize.height, 100, accuracy: 0.5)
+            mounted.remount(); mounted.refresh()
+            try await Task.sleep(nanoseconds: 150_000_000)
+            XCTAssertEqual(visible, ["root"])
+            XCTAssertEqual(server.recorded.filter { $0.path == "/choose" }.count, 1)
+            XCTAssertFalse(server.recorded.contains { $0.path == "/i/addressed" || $0.path == "/v/addressed" })
+        }
+    }
+
+    func testSinglePlacementsWithOnlyPlaceholderRootsStayEmpty() async throws {
+        try await assertSinglePlaceholderFailure(invalidRoot: false)
+    }
+
+    func testSinglePlacementsRejectInvalidUnaddressedRootWithoutFallingThrough() async throws {
+        try await assertSinglePlaceholderFailure(invalidRoot: true)
+    }
+
+    private func assertSinglePlaceholderFailure(invalidRoot: Bool) async throws {
+        for placement in [Placement.uikit, .swiftui] {
+            let fixture = TemporarySDKFixture(); var loads = 0, impressions = 0
+            let sdk = fixture.initialize { event in
+                if event is ContentLoadEvent { loads += 1 }
+                if event is ContentImpressionEvent || event is ContentVisibleImpressionEvent { impressions += 1 }
+            }
+            let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+            sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+            var addressed = content("addressed"); addressed["placeholderId"] = "p"
+            var cards = [addressed]
+            if invalidRoot {
+                var invalid = content("invalid"); invalid["products"] = ["strategyId": "s", "fallback": false, "slots": []]
+                cards += [invalid, content("later")]
+            }
+            server.reset(content: answer(cards, base: server.url))
+            let mounted = mount(placement); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+            await wait { loads == cards.count }
+            try await Task.sleep(nanoseconds: 150_000_000)
+            XCTAssertEqual(impressions, 0, "\(placement)")
+            XCTAssertEqual(mounted.fittingHeight?() ?? mounted.view.intrinsicContentSize.height, 0, accuracy: 0.5)
+            XCTAssertFalse(server.recorded.contains { $0.path.hasPrefix("/i/") || $0.path.hasPrefix("/v/") })
+        }
+    }
+
+    func testListKeepsPlaceholderRoots() async throws {
+        let fixture = TemporarySDKFixture(); var visible: [String] = []
+        let sdk = fixture.initialize { if let event = $0 as? ContentVisibleImpressionEvent { visible.append(event.content.contentId) } }
+        let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+        sdk.setOptions(options: nil, contentSettings: nil, proxyUrl: server.url)
+        var addressed = content("addressed"); addressed["placeholderId"] = "p"
+        server.reset(content: answer([addressed, content("root")], base: server.url))
+        let mounted = mount(.list); defer { mounted.close(); withExtendedLifetime(fixture) {} }
+        await wait { visible == ["addressed"] }
+        func scrolls(_ view: UIView) -> [UIScrollView] {
+            (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
+        }
+        let scroll = try XCTUnwrap(scrolls(mounted.view).first)
+        scroll.setContentOffset(CGPoint(x: 200, y: 0), animated: false)
+        await wait { visible == ["addressed", "root"] }
+    }
+
     func testListProductsKeepTheirContentAndCampaignAcrossScrollAndRemount() async throws {
         let fixture = TemporarySDKFixture()
         let builder = InlineRootProductBuilder()

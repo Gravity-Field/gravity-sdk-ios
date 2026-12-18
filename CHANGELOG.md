@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Skip placeholder-addressed roots in single inline placements.
 - Show every valid inline list root in stable index order.
 - Share inline visible impressions between host and SDK reports per load.
 - Hide inline placements whose products have no slots.
