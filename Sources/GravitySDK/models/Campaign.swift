@@ -23,6 +23,14 @@ public struct Campaign: Decodable {
 }
 
 extension Campaign {
+    /// Keep every variation for cross-variation open_step while making the selected
+    /// variation the source of presentation metadata and tracking events.
+    func prioritizingVariation(at index: Int) -> Campaign {
+        var variations = payload
+        variations.insert(variations.remove(at: index), at: 0)
+        return Campaign(selector: selector, payload: variations)
+    }
+
     /// Select the root first; invalid products reject that placement rather than
     /// falling through to a later root, matching Flutter inline selection.
     func firstInlineRootContent() -> CampaignContent? {

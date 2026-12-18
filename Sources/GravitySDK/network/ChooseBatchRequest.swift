@@ -83,8 +83,8 @@ internal struct ChooseBatchRequest {
             if let selector = item.selector {
                 match = response.data.first { $0.selector == selector }
             } else {
-                let matches = response.data.filter { campaign in campaign.payload.contains { $0.campaignId == item.campaignId } }
-                match = matches.first { $0.selector == nil } ?? matches.first
+                // Demultiplex the row without changing the public raw payload order.
+                match = response.campaignLocation(item.campaignId ?? "").map { response.data[$0.campaign] }
             }
             return ContentResponse(user: response.user, data: match.map { [$0] } ?? [])
         }

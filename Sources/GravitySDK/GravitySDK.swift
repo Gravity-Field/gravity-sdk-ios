@@ -717,14 +717,15 @@ public class GravitySDK {
             )
             try Task.checkCancellation()
             guard isHeadlessRequestCurrent(request), isFetchContentOnTrack else { return nil }
-            guard let result,
-                  result.data.data.first?.payload.first?.contents.contains(where: { $0.step == nil }) == true
+            guard let result else { continue }
+            let selected = result.data.prioritizingCampaign(candidate.element.campaignId)
+            guard selected.data.first?.payload.first?.contents.contains(where: { $0.step == nil }) == true
             else { continue }
-            let accepted = GravityDataResponse(data: result.data, json: result.json,
+            let accepted = GravityDataResponse(data: selected, json: result.json,
                 delayTime: candidate.element.delayTime ?? 0)
             // Acceptance is final before notifying the host, as in Flutter. Do not
             // suspend or recheck the deadline after emitting load side effects.
-            for campaign in result.data.data {
+            for campaign in selected.data {
                 for payload in campaign.payload {
                     for content in payload.contents {
                         contentEventService.sendContentLoaded(content, campaign, delayTime: accepted.delayTime)
@@ -776,59 +777,70 @@ public class GravitySDK {
             // Invalidated pending waiters return nil as well as stale successful responses.
             // Both must refetch under the newest identity without reporting an old error.
             if !repository.sessionManager.isCurrent(generation) { continue }
-            guard let campaign = response?.data.first,
-                  let payload = campaign.payload.first,
-                  let content = payload.contents.first(where: { $0.step == nil }),
-                  inAppPreparation != nil || content.hasRenderableElements else { return }
-            if content.deliveryMethod != .tooltip && !host.isCurrent { return }
-            guard ![.inline, .unknown].contains(content.deliveryMethod) else { return }
-            let protectionLoaded = await visibleImpressionDelivery.store?.waitUntilLoaded() ?? true
-            guard relevant() else { return }
-            if !repository.sessionManager.isCurrent(generation) { continue }
-            guard protectionLoaded else { return }
-            let request = presentationGate.passiveRequest()
-            guard let reservation = presentationGate.reserve(campaignId: payload.campaignId, request: request, hostOwned: true) else { return }
-            var shown = false
-            var waitingAnchor: TooltipPendingAnchor?
-            defer {
-                if !shown { presentationGate.cancel(reservation) }
-                if !shown, let waitingAnchor { waitingAnchor.release(); pendingTooltipAnchors.removeValue(forKey: waitingAnchor.id) }
+            let eligible = response?.data.filter { $0.selector == selector || $0.selector == nil } ?? []
+            let candidates = eligible.flatMap { campaign in
+                campaign.payload.indices.compactMap { index -> Campaign? in
+                    guard let root = campaign.payload[index].contents.first(where: { $0.step == nil }) else { return nil }
+                    if root.deliveryMethod == .snackBar,
+                       root.templateSystemName == nil || root.templateSystemName == .unknown || root.variables?.frameUI == nil { return nil }
+                    guard inAppPreparation != nil || root.canRenderInApp(anchored: true) else { return nil }
+                    return campaign.prioritizingVariation(at: index)
+                }
             }
-            if content.deliveryMethod == .tooltip {
-                let binding = TooltipPendingAnchor(selector: selector, requester: registration,
-                    valid: { [weak self] in
-                        guard let self else { return false }
-                        return Self.instance === self && self.repository.sessionManager.isCurrent(generation)
-                    }, now: presentationTiming.now, sleep: presentationTiming.sleep,
-                    expired: { [weak self, weak registration] id in
-                        guard let self else { return }
-                        registration?.ended(silently: true)
-                        self.presentationGate.cancel(reservation)
-                        self.pendingTooltips.removeAll { $0.binding.id == id }
-                        self.pendingTooltipAnchors.removeValue(forKey: id)
-                        self.drainTooltips()
-                    })
-                waitingAnchor = binding; pendingTooltipAnchors[binding.id] = binding; binding.start()
-                let entry = PendingTooltip(content: content, campaign: campaign, pageContext: context, generation: generation,
-                    binding: binding, reservation: reservation, contentIds: payload.contents.map(\.contentId))
-                shown = await attachTooltip(entry)
-            } else {
-                let preparedResult = await Self.resolvedContent(content, campaign, preparation: inAppPreparation)
+            for campaign in candidates {
+                guard let payload = campaign.payload.first,
+                      let content = payload.contents.first(where: { $0.step == nil }) else { continue }
+                if content.deliveryMethod != .tooltip && !host.isCurrent { return }
+                guard ![.inline, .unknown].contains(content.deliveryMethod) else { continue }
+                let protectionLoaded = await visibleImpressionDelivery.store?.waitUntilLoaded() ?? true
                 guard relevant() else { return }
-                if !repository.sessionManager.isCurrent(generation) { continue }
-                guard let prepared = preparedResult else { return }
-                if isPresentationLocked { registration?.deferUntilUnlock(pageContext: context); return }
-                guard prepared.deliveryMethod == content.deliveryMethod else {
-                    GravityLogger.i(prefix: "Preparation", "Warning: deliveryMethod changed; skipping anchored content")
-                    return
+                if !repository.sessionManager.isCurrent(generation) { continue anchorFetch }
+                guard protectionLoaded else { return }
+                let request = presentationGate.passiveRequest()
+                guard let reservation = presentationGate.reserve(campaignId: payload.campaignId, request: request, hostOwned: true) else { continue }
+                var shown = false
+                var waitingAnchor: TooltipPendingAnchor?
+                defer {
+                    if !shown { presentationGate.cancel(reservation) }
+                    if !shown, let waitingAnchor { waitingAnchor.release(); pendingTooltipAnchors.removeValue(forKey: waitingAnchor.id) }
                 }
-                guard host.isCurrent, let controller = host.viewController else { return }
-                if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return }
-                shown = presentationGate.present(reservation, contentIds: payload.contents.map(\.contentId) + [prepared.contentId]) {
-                    self.showBackendContent(controller, prepared, campaign)
+                if content.deliveryMethod == .tooltip {
+                    let binding = TooltipPendingAnchor(selector: selector, requester: registration,
+                        valid: { [weak self] in
+                            guard let self else { return false }
+                            return Self.instance === self && self.repository.sessionManager.isCurrent(generation)
+                        }, now: presentationTiming.now, sleep: presentationTiming.sleep,
+                        expired: { [weak self, weak registration] id in
+                            guard let self else { return }
+                            registration?.ended(silently: true)
+                            self.presentationGate.cancel(reservation)
+                            self.pendingTooltips.removeAll { $0.binding.id == id }
+                            self.pendingTooltipAnchors.removeValue(forKey: id)
+                            self.drainTooltips()
+                        })
+                    waitingAnchor = binding; pendingTooltipAnchors[binding.id] = binding; binding.start()
+                    let entry = PendingTooltip(content: content, campaign: campaign, pageContext: context, generation: generation,
+                        binding: binding, reservation: reservation, contentIds: payload.contents.map(\.contentId))
+                    shown = await attachTooltip(entry)
+                } else {
+                    let preparedResult = await Self.resolvedContent(content, campaign, preparation: inAppPreparation)
+                    guard relevant() else { return }
+                    if !repository.sessionManager.isCurrent(generation) { continue anchorFetch }
+                    guard let prepared = preparedResult else { continue }
+                    if isPresentationLocked { registration?.deferUntilUnlock(pageContext: context); return }
+                    guard prepared.deliveryMethod == content.deliveryMethod else {
+                        GravityLogger.i(prefix: "Preparation", "Warning: deliveryMethod changed; skipping anchored content")
+                        continue
+                    }
+                    guard host.isCurrent, let controller = host.viewController else { return }
+                    if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return }
+                    shown = presentationGate.present(reservation, contentIds: payload.contents.map(\.contentId) + [prepared.contentId]) {
+                        self.showBackendContent(controller, prepared, campaign)
+                    }
                 }
+                if !shown && !repository.sessionManager.isCurrent(generation) { continue anchorFetch }
+                if shown { return }
             }
-            if !shown && !repository.sessionManager.isCurrent(generation) { continue }
             return
         }
     }
@@ -1134,7 +1146,8 @@ public class GravitySDK {
                 )
             else { continue }
 
-            guard let campaign = result.data.first,
+            let selected = result.prioritizingCampaign(campaignId.campaignId) { self.inAppPreparation != nil || $0.canRenderInApp() }
+            guard let campaign = selected.data.first,
                 let payload = campaign.payload.first
             else {
                 continue
@@ -1146,7 +1159,7 @@ public class GravitySDK {
             }
 
             // Only automatic campaigns accepted at the root emit load notifications.
-            await sendContentLoaded(result)
+            await sendContentLoaded(selected)
             guard repository.sessionManager.isCurrent(identityGeneration) else { continue }
 
             guard inAppPreparation != nil || content.hasRenderableElements else {

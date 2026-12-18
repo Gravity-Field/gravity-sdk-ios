@@ -37,6 +37,7 @@ final class AnchorFetchTests: XCTestCase {
             sdk.setUser(userId: "anchor-wire", sessionId: "anchor-session")
             let selector = "007-" + UUID().uuidString
             let content: [String: Any] = ["contentId": delivery, "contentType": "text", "deliveryMethod": delivery,
+                "templateSystemName": "snackbar-1",
                 "variables": ["frameUI": ["container": [:]], "elements": [["type": "text", "text": "Eligible anchor content"]]]]
             server.reset(content: [["selector": selector, "payload": [["campaignId": UUID().uuidString,
                 "experienceId": "e", "variationId": "v", "decisionId": "d", "contents": [content]]]]])
