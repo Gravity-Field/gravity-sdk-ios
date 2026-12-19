@@ -70,28 +70,36 @@ internal final class PendingChooseBatcher<Input, Output> {
         let id = UUID()
         return try await withTaskCancellationHandler(operation: {
             try await withCheckedThrowingContinuation { continuation in
-                scoped {
-                    if Task.isCancelled { continuation.resume(throwing: CancellationError()); return }
-                    enqueue(id: id, input: input, key: key, group: group, presentation: presentation, isValid: isValid) {
-                        continuation.resume(with: $0)
-                    }
+                let accepted = scoped {
+                    guard !Task.isCancelled else { return false }
+                    return enqueueLocked(input: input, key: key, group: group,
+                        waiter: Waiter(id: id, presentation: presentation, isValid: isValid, complete: {
+                            continuation.resume(with: $0)
+                        }))
                 }
+                if !accepted { continuation.resume(throwing: CancellationError()) }
             }
         }, onCancel: { self.cancel(id) })
     }
 
     func enqueue(id: UUID, input: Input, key: String, group: String, presentation: Bool,
                  isValid: @escaping () -> Bool = { true }, completion: @escaping Completion) {
-        scoped {
-            guard !disposed, isValid() else { completion(.failure(CancellationError())); return }
-            let waiter = Waiter(id: id, presentation: presentation, isValid: isValid, complete: completion)
-            if let entry = pending.first(where: { $0.key == key && $0.group == group }) {
-                entry.waiters.append(waiter)
-            } else {
-                pending.append(Entry(input: input, key: key, group: group, waiter: waiter))
-            }
-            startTimerIfNeeded()
+        let accepted = scoped {
+            enqueueLocked(input: input, key: key, group: group,
+                waiter: Waiter(id: id, presentation: presentation, isValid: isValid, complete: completion))
         }
+        if !accepted { completion(.failure(CancellationError())) }
+    }
+
+    private func enqueueLocked(input: Input, key: String, group: String, waiter: Waiter) -> Bool {
+        guard !disposed, waiter.isValid() else { return false }
+        if let entry = pending.first(where: { $0.key == key && $0.group == group }) {
+            entry.waiters.append(waiter)
+        } else {
+            pending.append(Entry(input: input, key: key, group: group, waiter: waiter))
+        }
+        startTimerIfNeeded()
+        return true
     }
 
     private func startTimerIfNeeded() {
@@ -102,10 +110,10 @@ internal final class PendingChooseBatcher<Input, Output> {
     }
 
     private func flush(_ token: UUID) {
-        scoped {
-            guard timerToken == token else { return }
+        let callbacks: [() -> Void] = scoped {
+            guard timerToken == token else { return [] }
             timer = nil; timerToken = nil
-            removeWaiters { !$0.isValid() }
+            let callbacks = removeWaitersLocked { !$0.isValid() }
             let snapshot = pending
             pending.removeAll()
             var groups = [[Entry]]()
@@ -122,10 +130,12 @@ internal final class PendingChooseBatcher<Input, Output> {
                          ifActive: { action in self.scoped { if !entry.waiters.isEmpty { action() } } },
                          onInactive: { action in
                              let id = UUID()
-                             self.scoped {
-                                 if entry.waiters.isEmpty { action() }
-                                 else { entry.inactiveObservers[id] = action }
+                             let inactive = self.scoped {
+                                 if entry.waiters.isEmpty { return true }
+                                 entry.inactiveObservers[id] = action
+                                 return false
                              }
+                             if inactive { action() }
                              return { _ = self.scoped { entry.inactiveObservers.removeValue(forKey: id) } }
                          })
                 }
@@ -141,57 +151,70 @@ internal final class PendingChooseBatcher<Input, Output> {
                     self.complete(flight, result)
                 }
             }
+            return callbacks
         }
+        callbacks.forEach { $0() }
     }
 
     private func complete(_ flight: Flight, _ result: Result<[Output], Error>) {
-        scoped {
+        let callbacks: [() -> Void] = scoped {
             flights.removeAll { $0 === flight }
             flight.task = nil
             startTimerIfNeeded()
-            for (index, entry) in flight.entries.enumerated() {
+            return flight.entries.enumerated().flatMap { index, entry -> [() -> Void] in
                 let waiters = entry.waiters
                 entry.waiters.removeAll()
                 let value = result.map { $0[index] }
-                waiters.forEach { $0.complete(value) }
+                return waiters.map { waiter in { waiter.complete(value) } }
             }
         }
+        // Resuming a task can wait for its concurrent cancellation handler,
+        // which takes this lock. Never resume while owning the lock.
+        callbacks.forEach { $0() }
     }
 
     func cancel(_ id: UUID) { removeWaiters { $0.id == id } }
     func invalidatePresentations() { removeWaiters { $0.presentation } }
 
     private func removeWaiters(_ matches: (Waiter) -> Bool) {
-        scoped {
-            for entry in pending + flights.flatMap(\.entries) {
-                let removed = entry.waiters.filter(matches)
-                entry.waiters.removeAll(where: matches)
-                if entry.waiters.isEmpty {
-                    let observers = entry.inactiveObservers.values
-                    entry.inactiveObservers.removeAll()
-                    observers.forEach { $0() }
-                }
-                removed.forEach { $0.complete(.failure(CancellationError())) }
+        let callbacks = scoped { removeWaitersLocked(matches) }
+        callbacks.forEach { $0() }
+    }
+
+    private func removeWaitersLocked(_ matches: (Waiter) -> Bool) -> [() -> Void] {
+        var callbacks = [() -> Void]()
+        for entry in pending + flights.flatMap(\.entries) {
+            let removed = entry.waiters.filter(matches)
+            entry.waiters.removeAll(where: matches)
+            if entry.waiters.isEmpty {
+                let observers = entry.inactiveObservers.values
+                entry.inactiveObservers.removeAll()
+                callbacks.append(contentsOf: observers)
             }
-            pending.removeAll { $0.waiters.isEmpty }
-            for flight in flights where flight.entries.allSatisfy({ $0.waiters.isEmpty }) {
-                flight.task?.cancel()
-            }
-            if pending.isEmpty { timer?(); timer = nil; timerToken = nil }
+            callbacks.append(contentsOf: removed.map { waiter in { waiter.complete(.failure(CancellationError())) } })
         }
+        pending.removeAll { $0.waiters.isEmpty }
+        for flight in flights where flight.entries.allSatisfy({ $0.waiters.isEmpty }) {
+            if let task = flight.task { callbacks.append { task.cancel() } }
+        }
+        if pending.isEmpty { timer?(); timer = nil; timerToken = nil }
+        return callbacks
     }
 
     /// Clear only pending work; an executing snapshot retains ownership.
     func clear() {
-        scoped {
-            timer?(); timer = nil; timerToken = nil
-            let removed = pending
-            pending.removeAll()
-            for entry in removed {
-                let waiters = entry.waiters
-                entry.waiters.removeAll()
-                waiters.forEach { $0.complete(.failure(CancellationError())) }
-            }
+        let callbacks = scoped { clearLocked() }
+        callbacks.forEach { $0() }
+    }
+
+    private func clearLocked() -> [() -> Void] {
+        timer?(); timer = nil; timerToken = nil
+        let removed = pending
+        pending.removeAll()
+        return removed.flatMap { entry -> [() -> Void] in
+            let waiters = entry.waiters
+            entry.waiters.removeAll()
+            return waiters.map { waiter in { waiter.complete(.failure(CancellationError())) } }
         }
     }
 
@@ -199,9 +222,10 @@ internal final class PendingChooseBatcher<Input, Output> {
     /// its waiters so an anonymous POST on the wire can finish its device session;
     /// the SDK generation checks discard its stale content result.
     func dispose() {
-        scoped {
+        let callbacks = scoped {
             disposed = true
-            clear()
+            return clearLocked()
         }
+        callbacks.forEach { $0() }
     }
 }
