@@ -122,31 +122,44 @@ internal actor VisibleImpressionDelivery {
         try? store.prune()
         let liveKeys = Set(store.entries.flatMap { entry in entry.urls.map { entry.id.uuidString + $0 } })
         durableDelivered.formIntersection(liveKeys)
+        permanentFailures.formIntersection(liveKeys)
         var attempted: Set<UUID> = []
         while let entry = store.entries.first(where: { !attempted.contains($0.id) }) {
             attempted.insert(entry.id)
-            for url in entry.urls {
+            var attemptedURLs: Set<String> = []
+            for url in entry.urls where attemptedURLs.insert(url).inserted {
                 guard !stopped else { return }
                 let key = entry.id.uuidString + url
                 // Durable events are coalesced by opening ID, not a session-wide URL cache.
                 // A fresh allowed opening may legitimately reuse an identical tracking URL.
                 if await deliver(url: url, cacheKey: key) {
-                    if store.entries.first(where: { $0.id == entry.id })?.urls.allSatisfy({ $0 == url }) == true {
+                    let current = store.entries.first(where: { $0.id == entry.id })
+                    let isLast = current?.urls.allSatisfy({ $0 == url }) == true
+                    let hasRejection = current?.hadRejection == true || current?.rejectedUrls?.isEmpty == false
+                    if isLast && !hasRejection {
                         acknowledged(entry)
                     }
                     do {
                         try store.acknowledge(id: entry.id, url: url)
                         durableDelivered.remove(key)
+                        if isLast && hasRejection { discarded(entry) }
                     }
                     catch { /* Keep the durable event and protection if the disk write fails. */ }
                 } else if permanentFailures.contains(key) {
+                    let remaining = store.entries.first(where: { $0.id == entry.id })?.urls ?? []
+                    if remaining.allSatisfy({ permanentFailures.contains(entry.id.uuidString + $0) }) {
+                        // Release protection after terminal rejection even when the disk is unwritable.
+                        try? store.discard(id: entry.id)
+                        permanentFailures = permanentFailures.filter { !$0.hasPrefix(entry.id.uuidString) }
+                        discarded(entry)
+                        break
+                    }
                     do {
-                        try store.discard(id: entry.id)
-                    } catch { /* The original timestamp bounds any stale disk copy. */ }
-                    permanentFailures.remove(key)
-                    durableDelivered = durableDelivered.filter { !$0.hasPrefix(entry.id.uuidString) }
-                    discarded(entry)
-                    break
+                        try store.reject(id: entry.id, url: url)
+                        permanentFailures.remove(key)
+                    } catch {
+                        GravityLogger.e("VisibleImpression", "Unable to persist rejected tracking URL", error, sendToBack: false)
+                    }
                 }
             }
         }
@@ -194,6 +207,7 @@ internal actor VisibleImpressionDelivery {
     private func deliverOutcome(url: String, cacheKey: String? = nil, memoryScope: UUID? = nil) async -> Outcome {
         let key = cacheKey ?? memoryScope.map { $0.uuidString + ":" + url } ?? url
         if cacheKey != nil, durableDelivered.contains(key) { return Outcome(success: true, failure: nil) }
+        if cacheKey != nil, permanentFailures.contains(key) { return Outcome(success: false, failure: nil) }
         let time = ProcessInfo.processInfo.systemUptime
         delivered = delivered.filter { time - $0.value < 900 }
         if delivered[key] != nil { return Outcome(success: true, failure: nil) }

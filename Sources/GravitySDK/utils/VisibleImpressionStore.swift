@@ -15,8 +15,10 @@ internal final class VisibleImpressionStore {
         let contentId: String
         var urls: [String]
         var createdAt: Date? = Date()
-        // Read compatibility with the first outbox version; legacy rejected events are dropped.
-        var rejectedUrls: [String]? = nil
+        // Terminal outcomes belong to individual URLs; remaining URLs stay deliverable.
+        var rejectedUrls: [String]? = nil // Legacy records may still contain finished URLs.
+        // Reserve the outcome flag at insert; false -> true can only shrink its JSON.
+        var hadRejection: Bool? = false
     }
 
     enum StoreError: Error { case unreadable, capacityExceeded }
@@ -107,10 +109,10 @@ internal final class VisibleImpressionStore {
         let snapshot = protectionSnapshot + Array(stagedProtection.values)
         protectionLock.unlock()
         let time = now()
-        return snapshot.contains {
-            $0.scope == scope && $0.campaignId == campaignId &&
-            !$0.urls.isEmpty && ($0.rejectedUrls ?? []).isEmpty &&
-            Self.age(of: $0.createdAt, at: time) < Self.protectionWindow
+        return snapshot.contains { entry in
+            entry.scope == scope && entry.campaignId == campaignId &&
+            entry.urls.contains(where: { !(entry.rejectedUrls ?? []).contains($0) }) &&
+            Self.age(of: entry.createdAt, at: time) < Self.protectionWindow
         }
     }
 
@@ -180,6 +182,7 @@ internal final class VisibleImpressionStore {
         let time = now()
         restampImplausibleTimes(at: time)
         var entry = entry
+        if entry.hadRejection == nil { entry.hadRejection = false }
         entry.createdAt = WallClock.restamped(entry.createdAt, at: time) ?? entry.createdAt ?? time
         guard try JSONEncoder().encode([entry]).count <= Self.maximumBytes else { throw StoreError.capacityExceeded }
         let next = try bounded(liveEntries() + [entry], keeping: entry.id)
@@ -191,15 +194,28 @@ internal final class VisibleImpressionStore {
     }
 
     func acknowledge(id: UUID, url: String) throws {
+        try finishURL(id: id, url: url, rejected: false)
+    }
+
+    func reject(id: UUID, url: String) throws {
+        try finishURL(id: id, url: url, rejected: true)
+    }
+
+    private func finishURL(id: UUID, url: String, rejected: Bool) throws {
         lock.lock(); defer { lock.unlock() }
         try requireReadable()
         restampImplausibleTimes(at: now())
         var next = liveEntries()
         guard let index = next.firstIndex(where: { $0.id == id }) else { return }
         next[index].urls.removeAll { $0 == url }
+        if rejected { next[index].hadRejection = true }
         encodedSizes.removeValue(forKey: id)
         if next[index].urls.isEmpty { next.remove(at: index) }
-        try save(next)
+        do { try save(next) }
+        catch {
+            log("Unable to persist WRIMP URL outcome")
+            throw error
+        }
     }
 
     /// Terminal failure/TTL/eviction is not a server ACK and never creates an ACK fence.
@@ -245,9 +261,11 @@ internal final class VisibleImpressionStore {
 
     private func liveEntries() -> [Entry] {
         let time = now()
-        return pending.filter {
-            !$0.urls.isEmpty && ($0.rejectedUrls ?? []).isEmpty &&
-            Self.age(of: $0.createdAt, at: time) < Self.deliveryTimeToLive
+        return pending.compactMap { entry in
+            guard Self.age(of: entry.createdAt, at: time) < Self.deliveryTimeToLive else { return nil }
+            var entry = entry
+            entry.urls.removeAll { (entry.rejectedUrls ?? []).contains($0) }
+            return entry.urls.isEmpty ? nil : entry
         }
     }
 
@@ -365,6 +383,13 @@ internal final class VisibleImpressionStore {
                         migrated = true
                     }
                     if (value as? [String: Any])?["user"] != nil { migrated = true }
+                    if entry.rejectedUrls != nil {
+                        let rejected = entry.rejectedUrls ?? []
+                        entry.urls.removeAll { rejected.contains($0) }
+                        entry.hadRejection = entry.hadRejection == true || !rejected.isEmpty
+                        entry.rejectedUrls = nil
+                        migrated = true
+                    }
                     decoded.append(entry)
                 } else { corrupt = true }
             }
