@@ -63,7 +63,7 @@ import NetworkTestGuard
         let view = try XCTUnwrap(h.children.first as? UIHostingController<GravitySnackbarContent>)
         view.rootView.onClickCallback(OnClickModel(action:.openStep,step:1,closeOnClick:true))
         try await Task.sleep(nanoseconds:300_000_000)
-        XCTAssertTrue(h.children.first === view)
+        XCTAssertTrue(h.children.isEmpty)
     }
 
     func testNoProducts() async throws {

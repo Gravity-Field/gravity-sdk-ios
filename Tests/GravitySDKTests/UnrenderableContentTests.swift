@@ -76,7 +76,7 @@ final class UnrenderableContentTests: XCTestCase {
         XCTAssertTrue(sdk.showBackendContent(host, first, campaign))
         let source = try XCTUnwrap(host.presentedViewController as? InAppHostingController<GravityModalContent>)
         var dismissals = 0
-        sdk.onClickHandler(onClickModel: OnClickModel(action: .openStep, step: 1), content: first, campaign: campaign,
+        sdk.onClickHandler(onClickModel: OnClickModel(action: .openStep, step: 1, closeOnClick: false), content: first, campaign: campaign,
             viewController: host, dismissForStep: { completion in dismissals += 1; completion(false) })
         let kept = expectation(description: "source survives invalid target")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { kept.fulfill() }
@@ -103,7 +103,7 @@ final class UnrenderableContentTests: XCTestCase {
             defer { host.dismiss(animated: false); window.isHidden = true; window.rootViewController = nil; withExtendedLifetime(fixture) {} }
             var dismissals = 0
             let dismissStep: ((@escaping (Bool) -> Void) -> Void)? = modal ? { completion in dismissals += 1; completion(false) } : nil
-            sdk.onClickHandler(onClickModel: OnClickModel(action: .openStep, step: 1), content: first, campaign: campaign,
+            sdk.onClickHandler(onClickModel: OnClickModel(action: .openStep, step: 1, closeOnClick: false), content: first, campaign: campaign,
                 viewController: host, dismissForStep: dismissStep, dismissCallback: { dismissals += 1 })
             await fulfillment(of: [prepared], timeout: 3)
             let settled = expectation(description: "Preparation returned")

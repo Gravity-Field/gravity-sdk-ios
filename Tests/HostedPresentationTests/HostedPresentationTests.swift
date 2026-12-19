@@ -668,6 +668,13 @@ import UIKit
         do { try await server.start() } catch { return }
         defer { server.stop() }
         let mode = ProcessInfo.processInfo.environment["HOSTED_TEST_MODE"] ?? "all"
+        if mode == "protected-cover" || mode == "all" {
+            for method in methods {
+                for result in ["empty", "nil", "valid", "dismissInApp"] {
+                    await coveredDismissal(root, server, method: method, result: result)
+                }
+            }
+        }
         if mode == "inline-impressions" || mode == "all" {
             do { try await inlineImpressions(root, server) }
             catch { check(false, "Inline impression runner: \(error)") }
@@ -688,7 +695,7 @@ import UIKit
             catch { check(false, "Canonical runner: \(error)") }
         }
         #endif
-        if mode != "inline-impressions" && mode != "inline-root" && mode != "form-unknown" && mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
+        if mode != "protected-cover" && mode != "inline-impressions" && mode != "inline-root" && mode != "form-unknown" && mode != "canonical" && mode != "cancellation" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for from in methods {
                 for to in methods + [.snackBar] {
                     await step(root, server, from: from, to: to, close: true)
@@ -696,7 +703,7 @@ import UIKit
                 }
             }
         }
-        if mode != "inline-impressions" && mode != "inline-root" && mode != "form-unknown" && mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
+        if mode != "protected-cover" && mode != "inline-impressions" && mode != "inline-root" && mode != "form-unknown" && mode != "canonical" && mode != "impressions" && mode != "single" && mode != "tooltip" {
             for reason in ["user", "invalidation", "background"] { await cancellation(root, server, reason: reason) }
         }
         if mode == "all" || mode == "impressions" {

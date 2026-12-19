@@ -1589,7 +1589,6 @@ public class GravitySDK {
             shouldTrackClose: { impressionSession.hasFired && !replacedByStep },
             formOpening: formOpening,
             canDismiss: {
-                formOpening?.session.hasFormElements != true ||
                 presentedController?.presentedViewController == nil ||
                 presentedController?.presentedViewController is GravityInAppHost
             }) { complete in
@@ -1662,7 +1661,6 @@ public class GravitySDK {
             shouldTrackClose: { impressionSession.hasFired && !replacedByStep },
             formOpening: formOpening,
             canDismiss: {
-                formOpening?.session.hasFormElements != true ||
                 presentedController?.presentedViewController == nil ||
                 presentedController?.presentedViewController is GravityInAppHost
             }) { complete in
@@ -1741,7 +1739,6 @@ public class GravitySDK {
             shouldTrackClose: { impressionSession.hasFired && !replacedByStep },
             formOpening: formOpening,
             canDismiss: {
-                formOpening?.session.hasFormElements != true ||
                 presentedController?.presentedViewController == nil ||
                 presentedController?.presentedViewController is GravityInAppHost
             }) { complete in
@@ -2003,6 +2000,10 @@ public class GravitySDK {
         let tooltipTransition = action == .openStep && content.deliveryMethod == .tooltip
         if tooltipTransition { impressionSession?.beginTransfer() }
         let closeOnClick = onClickModel.closeOnClick
+        func dismissRejectedStep(force: Bool = false) {
+            if let source, let stepToken, !source.ownsStep(stepToken) { return }
+            if closeOnClick || force { dismissCallback?() }
+        }
 
         let tracksCloseOnDismiss = closeTrackedOnDismiss || formOpening?.session.hasFormElements == true || (dismissCallback != nil
             && [.modal, .bottomSheet, .fullScreen].contains(content.deliveryMethod))
@@ -2095,7 +2096,7 @@ public class GravitySDK {
                 )
             else {
                 if tooltipTransition { impressionSession?.endTransfer() }
-                if closeOnClick { dismissCallback?() }
+                dismissRejectedStep()
                 if let transition {
                     _ = formOpening?.session.completeTransition(transition, destination: nil)
                     impressionSession?.endTransfer()
@@ -2113,7 +2114,7 @@ public class GravitySDK {
 
             if isPresentationLocked {
                 if tooltipTransition { impressionSession?.endTransfer() }
-                if closeOnClick { dismissCallback?() }
+                dismissRejectedStep()
                 if let transition {
                     _ = formOpening?.session.completeTransition(transition, destination: nil)
                     impressionSession?.endTransfer()
@@ -2139,7 +2140,7 @@ public class GravitySDK {
                 }
                 func rejectPresentation() {
                     // A presentation lock or rejected preparation cannot lock the close action.
-                    if ownsSource(), closeOnClick || impressionSession?.isValid == false { dismissCallback?() }
+                    dismissRejectedStep(force: impressionSession?.isValid == false)
                 }
                 let destination = UUID()
                 var shown = false
@@ -2159,8 +2160,11 @@ public class GravitySDK {
                     rejectPresentation()
                     return
                 }
-                // Content rejection keeps the source. Preparation may populate an empty target.
-                guard prepared.canRenderInApp() else { return }
+                // Unshowable targets follow the missing-step close rule for ordinary clicks.
+                guard prepared.canRenderInApp() else {
+                    rejectPresentation()
+                    return
+                }
                 guard ownsSource() else { return }
                 guard GravitySDK.instance === self, !Task.isCancelled,
                       self.presentationRevision.current == revision, !self.isPresentationLocked,
