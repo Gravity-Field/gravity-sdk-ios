@@ -81,12 +81,14 @@ struct GravityBottomSheetContent: View {
                 ? (formOpening?.controller?.view.window?.safeAreaInsets.bottom ?? geometry.safeAreaInsets.bottom)
                 : geometry.safeAreaInsets.bottom
             sheet(maximumContentHeight: max(0, geometry.size.height - (formOpening?.session.hasFormElements == true ? bottom : 0)),
-                  bottomInset: bottom)
+                  bottomInset: bottom, maximumWidth: geometry.size.width)
         }
     }
 
-    private func sheet(maximumContentHeight: CGFloat, bottomInset: CGFloat) -> some View {
-        let contentOverflows = contentHeight > maximumContentHeight + 0.5
+    private func sheet(maximumContentHeight: CGFloat, bottomInset: CGFloat, maximumWidth: CGFloat) -> some View {
+        let handleHeight = frameUi?.dragHandle.map { min($0.height + $0.margin.top + $0.margin.bottom, maximumContentHeight / 4) } ?? 0
+        let availableContentHeight = max(0, maximumContentHeight - CGFloat(handleHeight))
+        let contentOverflows = contentHeight > availableContentHeight + 0.5
         return CustomSheet(
                 isPresented: $showSheet,
                 cornerRadius: style?.cornerRadius ?? 0,
@@ -100,6 +102,11 @@ struct GravityBottomSheetContent: View {
             ) {
                 ModalContentVisibilityTracker(session: impressionSession) {
                     VStack(spacing: 0) {
+                        if let handle = frameUi?.dragHandle {
+                            GravityDragHandle(handle: handle, maximumSize: CGSize(width: maximumWidth, height: handleHeight))
+                                .frame(maxWidth: .infinity)
+                                .background(sheetBackgroundColor)
+                        }
                         ZStack {
                             ScrollView {
                                 VStack(alignment: horizontalAlignment) {
@@ -131,7 +138,7 @@ struct GravityBottomSheetContent: View {
                             }
                             .accessibilityIdentifier("gravity.form.scroll")
                             .gravityScrollBehavior(isEnabled: contentOverflows)
-                            .frame(height: min(contentHeight, maximumContentHeight))
+                            .frame(height: min(contentHeight, availableContentHeight))
 
                             if let close = close {
                                 CloseButton(close: close, onClickCallback: onClickCallback)
