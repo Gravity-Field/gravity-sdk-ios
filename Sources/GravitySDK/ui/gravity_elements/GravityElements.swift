@@ -7,6 +7,7 @@ struct GravityElements: View {
     let onClickCallback: (OnClickModel) -> Void
     var item: Item? = nil
     @Environment(\.gravityFormOpening) private var opening
+    @State private var spacerHeight: CGFloat = 0
 
     var body: some View {
         Group {
@@ -26,13 +27,19 @@ struct GravityElements: View {
         }
     }
     private func render(_ elements: [Element], state: [String: JSONValue]?, canSubmit: Bool) -> some View {
-        ForEach(elements.indices, id: \.self) { index in
+        let visible = elements.indices.filter { isVisible(elements[$0], state) }
+        let shares = SpacerShares(visible.map { elements[$0] })
+        return ForEach(elements.indices, id: \.self) { index in
             let element = elements[index]
             elementBody(element, visible: state, canSubmit: canSubmit)
+                .offset(y: shares.offset(at: visible.filter { $0 < index }.count, height: spacerHeight))
         }
     }
+    private func isVisible(_ element: Element, _ state: [String: JSONValue]?) -> Bool {
+        state.map({ element.visibleWhen?.evaluate($0) ?? true }) ?? true
+    }
     @ViewBuilder private func elementBody(_ element: Element, visible state: [String: JSONValue]?, canSubmit: Bool) -> some View {
-        if state.map({ element.visibleWhen?.evaluate($0) ?? true }) ?? true {
+        if isVisible(element, state) {
             Group {
             switch element.type {
             case .image:
@@ -49,11 +56,7 @@ struct GravityElements: View {
                     enabled: element.onClick?.action != .submitForm || canSubmit
                 )
             case .spacer:
-                Spacer()
-                    .frame(minHeight: 0, maxHeight: .infinity)
-                    .applyIf(element.style.weight != nil) {
-                        $0.frame(maxHeight: .infinity)
-                    }
+                GravitySpacer(element: element, height: $spacerHeight)
             case .productsContainer:
                 // A container without products takes no space, margin and padding included.
                 if let slots = content.products?.slots, !slots.isEmpty {
@@ -106,6 +109,7 @@ struct GravityElementsInCard: View {
     let elements: [Element]
     let onClickCallback: (OnClickModel) -> Void
     let item: Item
+    @State private var spacerHeight: CGFloat = 0
 
     init(elements: [Element], onClickCallback: @escaping (OnClickModel) -> Void, item: Item) {
         self.elements = elements
@@ -114,9 +118,11 @@ struct GravityElementsInCard: View {
     }
 
     var body: some View {
+        let shares = SpacerShares(elements)
         ForEach(elements.indices, id: \.self) { index in
             let element = elements[index]
 
+            Group {
             switch element.type {
             case .image:
                 GravityImage(element: element, onClickCallback: onClickCallback, item: item)
@@ -132,14 +138,12 @@ struct GravityElementsInCard: View {
             case .webview:
                 GravityWebview(element: element)
             case .spacer:
-                Spacer()
-                    .frame(minHeight: 0, maxHeight: .infinity)
-                    .applyIf(element.style.weight != nil) {
-                        $0.frame(maxHeight: .infinity)
-                    }
+                GravitySpacer(element: element, height: $spacerHeight)
             default:
                 EmptyView()
             }
+            }
+            .offset(y: shares.offset(at: index, height: spacerHeight))
         }
     }
 }
