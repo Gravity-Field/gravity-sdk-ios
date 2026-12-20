@@ -4,7 +4,7 @@ import XCTest
 final class InAppPreparationTests: XCTestCase {
     private func content() throws -> CampaignContent {
         let json = """
-        {"contentId":"content","deliveryMethod":"bottom_sheet","contentType":"products",
+        {"contentId":"content","placeholderId":"reviews","deliveryMethod":"bottom_sheet","contentType":"products",
          "products":{"strategyId":"strategy","fallback":false,"name":"recently purchased",
            "pageNumber":1,"countPages":2,"slots":[
              {"item":{"sku":"A"},"fallback":false,"strId":5,"slotId":"first",
@@ -24,6 +24,7 @@ final class InAppPreparationTests: XCTestCase {
         XCTAssertEqual(filtered.products?.slots?.first?.events?.first?.urls, ["https://example.test/A"])
         XCTAssertEqual(filtered.events?.first?.urls, original.events?.first?.urls)
         XCTAssertEqual(filtered.products?.strategyId, original.products?.strategyId)
+        XCTAssertEqual(filtered.placeholderId, "reviews")
         XCTAssertEqual(filtered.products?.countPages, original.products?.countPages)
         XCTAssertEqual(original.products?.slots?.count, 3)
     }

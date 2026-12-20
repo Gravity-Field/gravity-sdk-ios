@@ -28,7 +28,7 @@ extension CampaignContent {
         guard let products = products else { return nil }
         let slots = (products.slots ?? []).filter(predicate)
         guard !slots.isEmpty else { return nil }
-        return CampaignContent(
+        var filtered = CampaignContent(
             contentId: contentId,
             templateSystemName: templateSystemName,
             deliveryMethod: deliveryMethod,
@@ -47,5 +47,7 @@ extension CampaignContent {
             custom: custom,
             events: events
         )
+        filtered.placeholderId = placeholderId
+        return filtered
     }
 }

@@ -7,7 +7,7 @@ public struct CampaignContent: Decodable {
     public let deliveryMethod: DeliveryMethod
     public let contentType: String
     public let step: Int?
-    internal let placeholderId: String?
+    internal var placeholderId: String?
     public let variables: Variables?
     public let products: Products?
     public let items: [Item]?
