@@ -534,7 +534,10 @@ private struct TooltipBody: View {
 
 private struct TooltipBodySizeKey: PreferenceKey {
     static var defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        if next != .zero { value = next }
+    }
 }
 
 private final class TooltipOverlayView: UIView {

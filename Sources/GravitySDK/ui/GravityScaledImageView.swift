@@ -109,20 +109,27 @@ struct GravityScaledImageView: View {
 
 struct AsyncUIImage<Content: View>: View {
     private let url: URL
-    private let content: (UIImage?) -> Content
+    private let content: (UIImage?, Bool) -> Content
     @Environment(\.gravityImageRevealWindow) private var revealWindow
-    @StateObject private var imageLoader = UIImageLoader()
+    @StateObject private var imageLoader: UIImageLoader
 
     init(
         url: URL,
         @ViewBuilder content: @escaping (UIImage?) -> Content
     ) {
         self.url = url
-        self.content = content
+        self.content = { image, _ in content(image) }
+        _imageLoader = StateObject(wrappedValue: UIImageLoader())
+    }
+
+    init(url: URL, @ViewBuilder phaseContent: @escaping (UIImage?, Bool) -> Content) {
+        self.url = url
+        self.content = phaseContent
+        _imageLoader = StateObject(wrappedValue: UIImageLoader(url: url))
     }
 
     var body: some View {
-        content(imageLoader.uiImage)
+        content(imageLoader.uiImage, imageLoader.isLoading)
             .onAppear {
                 imageLoader.load(url: url, revealWindow: revealWindow)
             }
@@ -139,53 +146,69 @@ struct GravityImageRevealWindow: Equatable {
 
 final class UIImageLoader: ObservableObject {
     @Published var uiImage: UIImage?
+    @Published private(set) var isLoading = false
+    private var loadingURL: URL?
 
     private static let cache = NSCache<NSURL, UIImage>()
+
+    init(url: URL? = nil) {
+        uiImage = url.flatMap { Self.cache.object(forKey: $0 as NSURL) }
+    }
 
     static func isCached(_ url: URL) -> Bool {
         cache.object(forKey: url as NSURL) != nil
     }
 
     func load(url: URL, revealWindow: GravityImageRevealWindow? = nil) {
+        let requestURL = url
+        loadingURL = requestURL
         if let cached = Self.cache.object(forKey: url as NSURL) {
             uiImage = cached
+            isLoading = false
             return
         }
 
+        isLoading = true
         if url.isFileURL {
             if let image =
                 UIImage(contentsOfFile: url.path)
                 ?? (try? Data(contentsOf: url)).flatMap({ UIImage(data: $0) })
             {
                 Self.cache.setObject(image, forKey: url as NSURL)
-                applyImage(image, revealWindow: revealWindow)
-            }
+                applyImage(image, revealWindow: revealWindow, requestURL: requestURL)
+            } else { isLoading = false }
             return
         }
 
         URLSession.shared.dataTask(with: url) { data, _, _ in
-            guard let data = data, let image = UIImage(data: data) else { return }
-            Self.cache.setObject(image, forKey: url as NSURL)
+            let image = data.flatMap { UIImage(data: $0) }
+            if let image { Self.cache.setObject(image, forKey: url as NSURL) }
             DispatchQueue.main.async { [weak self] in
-                self?.applyImage(image, revealWindow: revealWindow)
+                guard let self, self.loadingURL == requestURL else { return }
+                guard let image else { self.isLoading = false; return }
+                self.applyImage(image, revealWindow: revealWindow, requestURL: requestURL)
             }
         }
         .resume()
     }
 
-    private func applyImage(_ image: UIImage, revealWindow: GravityImageRevealWindow?) {
+    private func applyImage(_ image: UIImage, revealWindow: GravityImageRevealWindow?, requestURL: URL) {
         guard let window = revealWindow else {
             uiImage = image
+            isLoading = false
             return
         }
         let now = Date()
         if now <= window.animationStart || now >= window.animationEnd {
             uiImage = image
+            isLoading = false
             return
         }
         let remaining = window.animationEnd.timeIntervalSince(now)
         DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
-            self?.uiImage = image
+            guard let self, self.loadingURL == requestURL else { return }
+            self.uiImage = image
+            self.isLoading = false
         }
     }
 }

@@ -4,6 +4,7 @@ struct GravityImage: View {
     let element: Element
     let onClickCallback: (OnClickModel) -> Void
     var item: Item? = nil
+    var fillsLoadingWidth = true
 
     private var style: Style {
         element.style
@@ -21,13 +22,16 @@ struct GravityImage: View {
         return element.src
     }
     private var url: URL? {
-        URL(string: resolvedSrc ?? "")
+        guard let src = resolvedSrc, let url = URL(string: src), let scheme = url.scheme?.lowercased(),
+              !["http", "https"].contains(scheme) || url.host != nil
+        else { return nil }
+        return url
     }
 
     var body: some View {
         ZStack {
             if let url = url {
-                AsyncUIImage(url: url) { uiImage in
+                AsyncUIImage(url: url, phaseContent: { uiImage, isLoading in
                     if let uiImage {
                         if style.size?.height != nil {
                             GravityScaledImageView(uiImage: uiImage, fit: fit)
@@ -38,10 +42,16 @@ struct GravityImage: View {
                         } else {
                             Image(uiImage: uiImage)
                         }
+                    } else if isLoading {
+                        GravityImageLoadingIndicator()
+                            .allowsHitTesting(false)
+                            .frame(maxWidth: min(36, style.size?.width ?? 36))
+                            .frame(height: min(36, style.size?.height ?? 36))
+                            .applyIf(fillsLoadingWidth) { $0.frame(maxWidth: .infinity) }
                     } else {
-                        Color.clear
+                        Color.clear.frame(maxWidth: fillsLoadingWidth ? .infinity : 0).frame(height: 0)
                     }
-                }
+                }).id(url)
             }
         }
         .applyIf(style.size?.width != nil) {

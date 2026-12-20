@@ -146,7 +146,7 @@ struct GravitySnackbarContent: View {
             if let firstImage = images.first {
                 GravityImage(
                     element: firstImage,
-                    onClickCallback: onClickCallback
+                    onClickCallback: onClickCallback, fillsLoadingWidth: false
                 )
                 Spacer().frame(width: 12)
             }
@@ -173,7 +173,7 @@ struct GravitySnackbarContent: View {
                 Spacer().frame(width: 8)
                 GravityImage(
                     element: secondImage,
-                    onClickCallback: onClickCallback
+                    onClickCallback: onClickCallback, fillsLoadingWidth: false
                 )
             }
         }
@@ -190,7 +190,7 @@ struct GravitySnackbarContent: View {
 
         HStack(alignment: .top) {
             if let image = image {
-                GravityImage(element: image, onClickCallback: onClickCallback)
+                GravityImage(element: image, onClickCallback: onClickCallback, fillsLoadingWidth: false)
                 Spacer().frame(width: 12)
             }
 
