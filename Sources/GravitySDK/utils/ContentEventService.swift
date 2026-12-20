@@ -58,6 +58,7 @@ internal class ContentEventService {
         sdk.presentationGate.visible(contentId: content.contentId)
         // Visibility is a tracking event even when no custom onVisible action is configured.
         let action = content.variables?.onVisibleImpression?.action ?? .visibleImpression
+        if case .unknown = action { return }
         guard let event = content.events?.first(where: { $0.type == action }), !event.urls.isEmpty else {
             visibility?.release()
             GravityLogger.e("ContentEvent", "Visible impression has no tracking URL")
@@ -137,7 +138,7 @@ internal class ContentEventService {
 
     /// Content clicks have no `Action` case: as an action, `click` would also enable buttons that use it.
     func sendContentClick(_ content: CampaignContent) {
-        trackEngagement(contentAction: ContentActionModel(action: .unknown("click")), content: content)
+        trackEvent(.unknown("click"), content: content)
     }
 
     private func trackEngagement(
@@ -146,7 +147,18 @@ internal class ContentEventService {
         apiKey: String? = nil,
         isValid: @escaping () -> Bool = { true }
     ) {
-        guard let event = content.events?.first(where: { $0.type == contentAction.action }) else {
+        // A hook with an action the SDK does not know sends nothing, even if an event has that name.
+        if case .unknown = contentAction.action { return }
+        trackEvent(contentAction.action, content: content, apiKey: apiKey, isValid: isValid)
+    }
+
+    private func trackEvent(
+        _ type: Action,
+        content: CampaignContent,
+        apiKey: String? = nil,
+        isValid: @escaping () -> Bool = { true }
+    ) {
+        guard let event = content.events?.first(where: { $0.type == type }) else {
             return
         }
         Task {
