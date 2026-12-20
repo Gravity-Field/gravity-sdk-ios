@@ -1321,6 +1321,8 @@ public class GravitySDK {
                 engagement.campaign,
                 callbackTrackingEvent: false
             )
+        case let engagement as ContentClickEngagement:
+            contentEventService.sendContentClick(engagement.content)
         default:
             break
         }

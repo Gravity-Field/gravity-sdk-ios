@@ -135,6 +135,11 @@ internal class ContentEventService {
         trackEngagement(contentAction: onClose, content: content)
     }
 
+    /// Content clicks have no `Action` case: as an action, `click` would also enable buttons that use it.
+    func sendContentClick(_ content: CampaignContent) {
+        trackEngagement(contentAction: ContentActionModel(action: .unknown("click")), content: content)
+    }
+
     private func trackEngagement(
         contentAction: ContentActionModel,
         content: CampaignContent,

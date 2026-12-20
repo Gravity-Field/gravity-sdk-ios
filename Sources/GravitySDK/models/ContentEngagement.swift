@@ -27,3 +27,12 @@ public class ContentCloseEngagement: ContentEngagement {
         super.init(content: content, campaign: campaign)
     }
 }
+
+/// A click on content the app renders itself. Sends the URLs of the content's `click` event, or
+/// nothing when the server sent no such event. Do not send it for content rendered by the SDK:
+/// its buttons already track their actions, so the click would be counted twice.
+public class ContentClickEngagement: ContentEngagement {
+    public override init(content: CampaignContent, campaign: Campaign) {
+        super.init(content: content, campaign: campaign)
+    }
+}
