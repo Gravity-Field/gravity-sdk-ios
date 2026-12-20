@@ -35,14 +35,15 @@ internal final class InlineVisibleImpression {
 extension ContentResponse {
     /// Prepare before load callbacks so the host can report visibility first.
     /// Copy per caller: the choose batcher can return one response to two placements.
-    func preparingInlineVisibility(isCurrent: @escaping () -> Bool = { true }) -> ContentResponse {
+    func preparingInlineVisibility(placeholderId: String? = nil, isCurrent: @escaping () -> Bool = { true }) -> ContentResponse {
         ContentResponse(user: user, data: data.map { campaign in
             return Campaign(selector: campaign.selector, payload: campaign.payload.map { variation in
                 CampaignVariation(campaignId: variation.campaignId, experienceId: variation.experienceId,
                     variationId: variation.variationId, decisionId: variation.decisionId,
                     contents: variation.contents.map { content in
                         var content = content
-                        if content.step == nil, content.isValidForInline {
+                        if content.step == nil, content.isValidForInline,
+                           placeholderId == nil || content.contentId == campaign.firstInlineRootContent(placeholderId: placeholderId)?.contentId {
                             content.inlineVisibleImpression = InlineVisibleImpression(isCurrent: isCurrent)
                         }
                         return content

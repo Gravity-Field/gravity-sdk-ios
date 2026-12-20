@@ -22,8 +22,13 @@ public class GravityInlineView: UIView {
         setupConstraints()
     }
 
-    /// Recommendation rules sent with this placement's content request, for example
-    /// the catalog filters the user applied. Changing them reloads the content.
+    /// Local root selector. Changing it reloads this placement.
+    @IBInspectable public var placeholderId: String? {
+        get { pageContextProvider.placeholderId }
+        set { pageContextProvider.provide(placeholderId: newValue) }
+    }
+
+    /// Recommendation rules sent with the request. Changing them reloads the content.
     public var rules: [RtRule]? {
         get { pageContextProvider.rules }
         set { pageContextProvider.provide(rules: newValue) }
@@ -110,6 +115,13 @@ internal class PageContextProvider: ObservableObject {
     @Published var pageContext: PageContext?
     @Published private(set) var rules: [RtRule]?
 
+    @Published private(set) var placeholderId: String?
+
+    func provide(placeholderId: String?) {
+        guard self.placeholderId != placeholderId else { return }
+        self.placeholderId = placeholderId
+    }
+
     func provide(selector: String) {
         guard self.selector != selector else { return }
         self.selector = selector
@@ -138,7 +150,7 @@ private struct GravityInlineContentView: View {
 
     private var style: Style? {
         guard let campaign = campaign,
-              let content = campaign.firstInlineRootContent()
+              let content = campaign.firstInlineRootContent(placeholderId: pageContextProvider.placeholderId)
         else { return nil }
         return content.variables?.frameUI?.container.style
     }
@@ -156,7 +168,7 @@ private struct GravityInlineContentView: View {
             if isLoading, let loader = loader {
                 loader
             } else if let campaign = campaign,
-               let content = campaign.firstInlineRootContent()
+               let content = campaign.firstInlineRootContent(placeholderId: pageContextProvider.placeholderId)
             {
                 ContentVisibilityTracker(content: content, campaign: campaign, openingId: contentState.openingID,
                                          firstVisible: contentState.markVisible) {
@@ -254,6 +266,12 @@ private struct GravityInlineContentView: View {
                 loadContent(pageContext: pageContext, rules: pageContextProvider.rules, selector: selector)
             }
         }
+        .onReceive(pageContextProvider.$placeholderId.dropFirst()) { newID in
+            contentState.clear()
+            if let pageContext = pageContextProvider.pageContext {
+                loadContent(pageContext: pageContext, rules: pageContextProvider.rules, placeholderId: .some(newID))
+            }
+        }
         .onReceive(pageContextProvider.$rules.dropFirst()) { newRules in
             // New filters make the shown content stale, unlike a new page context.
             // Published emits before the property changes, so use the emitted value.
@@ -264,16 +282,17 @@ private struct GravityInlineContentView: View {
         }
     }
 
-    private func loadContent(pageContext: PageContext, rules: [RtRule]?, selector: String? = nil) {
+    private func loadContent(pageContext: PageContext, rules: [RtRule]?, selector: String? = nil, placeholderId: String?? = nil) {
+        let placeholderId = placeholderId ?? pageContextProvider.placeholderId
         let selector = selector ?? pageContextProvider.selector
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
         let task = Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: pageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation)
+                selector: selector, pageContext: pageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation, placeholderId: placeholderId)
             await MainActor.run {
                 let campaign = result?.data.first
-                let content = campaign?.firstInlineRootContent()
+                let content = campaign?.firstInlineRootContent(placeholderId: placeholderId)
                 let backendHeight = content?.variables?.frameUI?.container.style?.size?.height
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
                 if contentState.complete(load, value: campaign, height: height, pageContext: pageContext) {

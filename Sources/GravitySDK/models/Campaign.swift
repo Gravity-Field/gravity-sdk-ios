@@ -34,7 +34,11 @@ extension Campaign {
     /// Select the root first; invalid products reject that placement rather than
     /// falling through to a later root, matching Flutter inline selection.
     func firstInlineRootContent() -> CampaignContent? {
-        guard let content = payload.lazy.flatMap(\.contents).first(where: { $0.step == nil && $0.placeholderId == nil }),
+        firstInlineRootContent(placeholderId: nil)
+    }
+
+    func firstInlineRootContent(placeholderId: String?) -> CampaignContent? {
+        guard let content = payload.lazy.flatMap(\.contents).first(where: { $0.step == nil && $0.placeholderId == placeholderId }),
               content.isValidForInline else { return nil }
         return content
     }

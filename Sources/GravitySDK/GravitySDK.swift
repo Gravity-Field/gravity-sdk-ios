@@ -1024,7 +1024,7 @@ public class GravitySDK {
     }
 
     internal func getContentBySelector(
-        selector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool, expectedGeneration: UInt64? = nil
+        selector: String, pageContext: PageContext, rules: [RtRule]?, forInlinePlacement: Bool, expectedGeneration: UInt64? = nil, placeholderId: String? = nil
     ) async -> ContentResponse? {
         guard checkInitialized() else { return nil }
         let (requestUser, generation) = identitySnapshot()
@@ -1034,7 +1034,8 @@ public class GravitySDK {
         guard let response = await repository.chooseBySelector(selector: selector, options: config.options,
             contentSettings: config.contentSettings, customerUser: requestUser, pageContext: pageContext,
             identityGeneration: generation, rules: rules, configuration: repository.configuration(for: self)), repository.sessionManager.isCurrent(generation) else { return nil }
-        let loaded = forInlinePlacement ? response.preparingInlineVisibility(isCurrent: { [sessions = repository.sessionManager] in sessions.isIdentityCurrent(owner) }) : response
+        let loaded = forInlinePlacement ? response.preparingInlineVisibility(placeholderId: placeholderId, isCurrent: { [sessions = repository.sessionManager] in sessions.isIdentityCurrent(owner) }) : response
+        if forInlinePlacement, Task.isCancelled { return nil }
         await sendContentLoaded(loaded, isValid: { self.repository.sessionManager.isCurrent(expectedGeneration ?? generation) })
         return repository.sessionManager.isCurrent(generation) ? loaded : nil
     }

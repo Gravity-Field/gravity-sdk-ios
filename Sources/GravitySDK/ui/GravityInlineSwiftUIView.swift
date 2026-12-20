@@ -8,6 +8,7 @@ private final class PresentingViewControllerHolder {
 private final class InlinePageContextHolder {
     var latest: PageContext?
     var latestSelector: String?
+    var latestPlaceholderId: String??
     /// Set once rules change; onChange actions see the previous view's properties.
     var latestRules: [RtRule]??
 }
@@ -16,6 +17,7 @@ public struct GravityInlineSwiftUIView: View {
     let selector: String
     let pageContext: PageContext
     let loader: AnyView?
+    public var placeholderId: String? = nil
     let rules: [RtRule]?
 
     /// - Parameter rules: Recommendation rules sent with the content request, for
@@ -48,7 +50,7 @@ public struct GravityInlineSwiftUIView: View {
 
     private var style: Style? {
         guard let campaign = campaign,
-            let content = campaign.firstInlineRootContent()
+            let content = campaign.firstInlineRootContent(placeholderId: placeholderId)
         else { return nil }
         return content.variables?.frameUI?.container.style
     }
@@ -66,7 +68,7 @@ public struct GravityInlineSwiftUIView: View {
             if isLoading, let loader = loader {
                 loader
             } else if let campaign = campaign,
-                let content = campaign.firstInlineRootContent()
+                let content = campaign.firstInlineRootContent(placeholderId: placeholderId)
             {
                 ContentVisibilityTracker(content: content, campaign: campaign, openingId: contentState.openingID,
                                          firstVisible: contentState.markVisible) {
@@ -158,6 +160,11 @@ public struct GravityInlineSwiftUIView: View {
             contentState.clear()
             loadContent()
         }
+        .onChange(of: placeholderId) { newID in
+            pageContextHolder.latestPlaceholderId = .some(newID)
+            contentState.clear()
+            loadContent()
+        }
         .onChange(of: rules) { newRules in
             pageContextHolder.latestRules = .some(newRules)
             contentState.clear()
@@ -173,15 +180,16 @@ public struct GravityInlineSwiftUIView: View {
     private func loadContent() {
         guard let load = contentState.begin() else { return }
         let sdk = GravitySDK.instance
+        let placeholderId = pageContextHolder.latestPlaceholderId ?? self.placeholderId
         let rules = pageContextHolder.latestRules ?? self.rules
         let selector = pageContextHolder.latestSelector ?? self.selector
         let loadPageContext = pageContextHolder.latest ?? pageContext
         let task = Task {
             let result = await sdk.getContentBySelector(
-                selector: selector, pageContext: loadPageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation)
+                selector: selector, pageContext: loadPageContext, rules: rules, forInlinePlacement: true, expectedGeneration: load.generation, placeholderId: placeholderId)
             await MainActor.run {
                 let campaign = result?.data.first
-                let content = campaign?.firstInlineRootContent()
+                let content = campaign?.firstInlineRootContent(placeholderId: placeholderId)
                 let backendHeight = content?.variables?.frameUI?.container.style?.size?.height
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
                 if contentState.complete(load, value: campaign, height: height, pageContext: loadPageContext) {
