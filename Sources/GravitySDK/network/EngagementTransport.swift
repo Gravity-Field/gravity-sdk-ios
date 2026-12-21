@@ -7,7 +7,7 @@ internal struct EngagementTransport {
     func send(url value: String, headers: [String: String] = [:],
               logRequest: (URLRequest) -> Void = { _ in },
               logResponse: (HTTPURLResponse, Data) -> Void = { _, _ in }) async throws {
-        guard let url = URL(string: value),
+        guard let url = Self.url(value),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil else {
             throw NetworkError.invalidURL(value)
         }
@@ -28,6 +28,24 @@ internal struct EngagementTransport {
         }
         // A WRIMP or engagement 2xx does not wake the offline event queue: impressions
         // delivered in the background would otherwise empty it without its pace.
+    }
+
+    /// Encodes characters such as `|`, `{` and spaces after the host. `URL(string:)` rejects them before
+    /// iOS 17, and later encodes the parts that are already encoded once more.
+    static func url(_ value: String) -> URL? {
+        if let url = strictURL(value) { return url }
+        if let scheme = value.range(of: "://") {
+            let path = value[scheme.upperBound...].firstIndex { "/?#".contains($0) } ?? value.endIndex
+            let allowed = CharacterSet.urlQueryAllowed.union(CharacterSet(charactersIn: "%#"))
+            if let encoded = value[path...].addingPercentEncoding(withAllowedCharacters: allowed),
+               let url = strictURL(value[..<path] + encoded) { return url }
+        }
+        return URL(string: value)
+    }
+
+    static func strictURL(_ value: String) -> URL? {
+        if #available(iOS 17.0, *) { return URL(string: value, encodingInvalidCharacters: false) }
+        return URL(string: value)
     }
 
     static func isRetryable(_ error: Error) -> Bool {

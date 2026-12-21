@@ -5,6 +5,8 @@ import UIKit
 
 public typealias ProductFilter = (Slot) -> Bool
 public typealias GravityEventCallback = (TrackingEvent) -> Void
+/// Receives the content of a campaign the app renders itself (headless mode).
+public typealias GravityContentCallback = (GravityDataResponse<ContentResponse>) -> Void
 public typealias GravityLogListener = @Sendable (LogLevel, String) -> Void
 
 
@@ -13,6 +15,7 @@ public class GravitySDK {
     internal let apiKey: String
     internal let section: String
     private let gravityEventCallback: GravityEventCallback?
+    private let gravityContentCallback: GravityContentCallback?
     internal let productViewBuilder: ProductViewBuilder?
     internal let productFilter: ProductFilter?
     internal let customFont: UIFont?
@@ -86,6 +89,7 @@ public class GravitySDK {
         apiKey: String,
         section: String,
         gravityEventCallback: GravityEventCallback?,
+        gravityContentCallback: GravityContentCallback? = nil,
         productViewBuilder: ProductViewBuilder?,
         productFilter: ProductFilter?,
         uiSettings: UISettings?,
@@ -116,6 +120,7 @@ public class GravitySDK {
             }
         )
         self.gravityEventCallback = gravityEventCallback
+        self.gravityContentCallback = gravityContentCallback
         self.productViewBuilder = productViewBuilder
         self.productFilter = productFilter
         self.inAppPreparation = inAppPreparation
@@ -201,6 +206,34 @@ public class GravitySDK {
             apiKey: apiKey,
             section: section,
             gravityEventCallback: gravityEventCallback,
+            productViewBuilder: productViewBuilder,
+            productFilter: productFilter,
+            uiSettings: uiSettings,
+            inAppPreparation: inAppPreparation
+        )
+        initialize(next, logLevel: logLevel)
+    }
+
+    /// - Parameter gravityContentCallback: Called on the main thread with the same response that
+    ///   `trackViewNoShow`, `triggerEventNoShow`, `getContentBySelectorWithDetails` and
+    ///   `getContentByCampaignIdWithDetails` return.
+    public static func initialize(
+        apiKey: String,
+        section: String,
+        gravityEventCallback: GravityEventCallback? = nil,
+        gravityContentCallback: GravityContentCallback?,
+        productViewBuilder: ProductViewBuilder? = nil,
+        productFilter: ProductFilter? = nil,
+        uiSettings: UISettings? = nil,
+        logLevel: LogLevel = .error,
+        inAppPreparation: InAppPreparation? = nil
+    ) {
+        GravityLogger.configure(logLevel)
+        let next = GravitySDK(
+            apiKey: apiKey,
+            section: section,
+            gravityEventCallback: gravityEventCallback,
+            gravityContentCallback: gravityContentCallback,
             productViewBuilder: productViewBuilder,
             productFilter: productFilter,
             uiSettings: uiSettings,
@@ -734,6 +767,7 @@ public class GravitySDK {
                     }
                 }
             }
+            callbackContent(accepted)
             return accepted
         }
         return nil
@@ -1067,6 +1101,7 @@ public class GravitySDK {
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         await sendContentLoaded(response.data)
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
+        callbackContent(response)
         return response
     }
 
@@ -1474,6 +1509,7 @@ public class GravitySDK {
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
         if notifyContentLoaded { await sendContentLoaded(response.data) }
         guard repository.sessionManager.isCurrent(identityGeneration) else { return nil }
+        if notifyContentLoaded { callbackContent(response) }
         return response
     }
 
@@ -2221,6 +2257,11 @@ public class GravitySDK {
                 else { try await repository.trackEngagementEvent(urls: event.urls) }
             } catch {}
         }
+    }
+
+    private func callbackContent(_ response: GravityDataResponse<ContentResponse>) {
+        guard let gravityContentCallback else { return }
+        Task { await MainActor.run { gravityContentCallback(response) } }
     }
 
     internal func callbackTrackingEvent(_ event: TrackingEvent, isValid: @escaping () -> Bool = { true }) {

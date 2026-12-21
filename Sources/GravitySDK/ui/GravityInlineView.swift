@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UIKit
 
@@ -33,6 +34,22 @@ public class GravityInlineView: UIView {
         get { pageContextProvider.rules }
         set { pageContextProvider.provide(rules: newValue) }
     }
+
+    /// Height of this placement in points instead of the campaign height; also reserved while the
+    /// content loads. A placement without content still collapses to zero.
+    public var contentHeight: CGFloat? {
+        get { pageContextProvider.contentHeight }
+        set {
+            pageContextProvider.provide(contentHeight: newValue)
+            // The first layout, for example of a table cell, comes before the content view renders.
+            guard hostingController == nil else { return }
+            heightConstraint?.constant = newValue ?? 0
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    /// Called on the main thread each time this placement has loaded content to show.
+    public var onLoaded: (() -> Void)?
 
     public convenience init(selector: String, rules: [RtRule]? = nil) {
         self.init(frame: .zero)
@@ -80,7 +97,8 @@ public class GravityInlineView: UIView {
                 self.heightConstraint?.constant = height
                 self.invalidateIntrinsicContentSize()
                 self.updateParentTableView()
-            }
+            },
+            onLoaded: { [weak self] in self?.onLoaded?() }
         )
         let hosting = UIHostingController(rootView: contentView)
         hosting.view.backgroundColor = .clear
@@ -116,6 +134,12 @@ internal class PageContextProvider: ObservableObject {
     @Published private(set) var rules: [RtRule]?
 
     @Published private(set) var placeholderId: String?
+    @Published private(set) var contentHeight: CGFloat?
+
+    func provide(contentHeight: CGFloat?) {
+        guard self.contentHeight != contentHeight else { return }
+        self.contentHeight = contentHeight
+    }
 
     func provide(placeholderId: String?) {
         guard self.placeholderId != placeholderId else { return }
@@ -143,6 +167,7 @@ private struct GravityInlineContentView: View {
     let loader: AnyView?
     let presentingViewController: () -> UIViewController?
     let changeHeight: (CGFloat) -> Void
+    let onLoaded: () -> Void
 
     @StateObject private var contentState = InlineContentState<Campaign>()
     private var campaign: Campaign? { contentState.value }
@@ -241,7 +266,22 @@ private struct GravityInlineContentView: View {
             }
         }
         .onReceive(contentState.$height) { height in
+            if let height, pageContextProvider.contentHeight == nil { changeHeight(height) }
+        }
+        .onReceive(
+            Publishers.CombineLatest4(pageContextProvider.$contentHeight, contentState.$isLoading, contentState.$value, contentState.$openingID)
+                .map { requested, isLoading, campaign, openingID -> CGFloat? in
+                    // Only a finished load without content collapses the placement.
+                    let isEmpty = !isLoading && openingID != nil
+                        && campaign?.firstInlineRootContent(placeholderId: pageContextProvider.placeholderId) == nil
+                    return requested.map { isEmpty ? 0 : $0 }
+                }
+                .removeDuplicates()
+        ) { height in
             if let height { changeHeight(height) }
+        }
+        .onReceive(pageContextProvider.$contentHeight.dropFirst()) { requested in
+            if requested == nil { changeHeight(contentState.height ?? 0) }
         }
         .background(InlinePlacementLifecycle(onMount: {
             contentState.appear()
@@ -298,6 +338,8 @@ private struct GravityInlineContentView: View {
                 if contentState.complete(load, value: campaign, height: height, pageContext: pageContext) {
                     loadContent(pageContext: pageContextProvider.pageContext ?? pageContext,
                                 rules: pageContextProvider.rules)
+                } else if content != nil, contentState.isCurrent(load) {
+                    onLoaded()
                 }
             }
         }

@@ -11,6 +11,7 @@ private final class InlinePageContextHolder {
     var latestPlaceholderId: String??
     /// Set once rules change; onChange actions see the previous view's properties.
     var latestRules: [RtRule]??
+    var onLoaded: (() -> Void)?
 }
 
 public struct GravityInlineSwiftUIView: View {
@@ -18,6 +19,11 @@ public struct GravityInlineSwiftUIView: View {
     let pageContext: PageContext
     let loader: AnyView?
     public var placeholderId: String? = nil
+    /// Height of this placement in points instead of the campaign height; also reserved while the
+    /// content loads. A placement without content still collapses to zero.
+    public var contentHeight: CGFloat? = nil
+    /// Called on the main thread each time this placement has loaded content to show.
+    public var onLoaded: (() -> Void)? = nil
     let rules: [RtRule]?
 
     /// - Parameter rules: Recommendation rules sent with the content request, for
@@ -44,7 +50,13 @@ public struct GravityInlineSwiftUIView: View {
     @StateObject private var contentState = InlineContentState<Campaign>()
     @State private var pageContextHolder = InlinePageContextHolder()
     private var campaign: Campaign? { contentState.value }
-    private var contentHeight: CGFloat? { contentState.height }
+    private var placementHeight: CGFloat? {
+        guard let contentHeight else { return contentState.height }
+        // Only a finished load without content collapses the placement.
+        let isEmpty = !isLoading && contentState.openingID != nil
+            && campaign?.firstInlineRootContent(placeholderId: placeholderId) == nil
+        return isEmpty ? 0 : contentHeight
+    }
     private var isLoading: Bool { contentState.isLoading }
     @State private var presentingViewControllerHolder = PresentingViewControllerHolder()
 
@@ -64,6 +76,8 @@ public struct GravityInlineSwiftUIView: View {
     }
 
     public var body: some View {
+        // A running load reports to the latest closure of the host.
+        let _ = pageContextHolder.onLoaded = onLoaded
         Group {
             if isLoading, let loader = loader {
                 loader
@@ -142,8 +156,8 @@ public struct GravityInlineSwiftUIView: View {
                 Color.clear
             }
         }
-        .applyIf(contentHeight != nil) {
-            $0.forceFrame(height: contentHeight!, alignment: verticalAlignment)
+        .applyIf(placementHeight != nil) {
+            $0.forceFrame(height: placementHeight!, alignment: verticalAlignment)
         }
         .background(InlinePlacementLifecycle(onMount: {
             contentState.appear()
@@ -194,6 +208,8 @@ public struct GravityInlineSwiftUIView: View {
                 let height: CGFloat? = content == nil ? 0 : backendHeight.map { CGFloat($0) }
                 if contentState.complete(load, value: campaign, height: height, pageContext: loadPageContext) {
                     loadContent()
+                } else if content != nil, contentState.isCurrent(load) {
+                    pageContextHolder.onLoaded?()
                 }
             }
         }
