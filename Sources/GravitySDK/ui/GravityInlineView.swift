@@ -38,7 +38,7 @@ public class GravityInlineView: UIView {
     /// Height of this placement in points instead of the campaign height; also reserved while the
     /// content loads. A placement without content still collapses to zero.
     public var contentHeight: CGFloat? {
-        didSet { applyHeight() }
+        didSet { if contentHeight != oldValue { applyHeight() } }
     }
     private var campaignHeight: CGFloat = 0
     /// Only a finished load without content collapses the placement.
@@ -94,7 +94,8 @@ public class GravityInlineView: UIView {
             },
             changeEmpty: { [weak self] in
                 self?.isEmpty = $0
-                self?.applyHeight()
+                // Without a host height the campaign height already covers empty content.
+                if self?.contentHeight != nil { self?.applyHeight() }
             },
             onLoaded: { [weak self] in self?.onLoaded?() }
         )

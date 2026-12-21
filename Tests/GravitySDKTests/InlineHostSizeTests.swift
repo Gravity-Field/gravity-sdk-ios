@@ -225,6 +225,42 @@ import SwiftUI
         }
     }
 
+    func testCampaignHeightUpdatesTheTableAsOftenAsBefore() async throws {
+        try await withTable { server, rows, table in
+            self.answer(server, height: 90)
+            rows.inline.initialize(pageContext: self.page("/first"))
+            rows.show()
+            for load in 1...3 {
+                if load > 1 { rows.inline.initialize(pageContext: self.page("/\(load)")) }
+                await self.wait("loaded") { rows.loads == load }
+                try await self.expectRow(90, rows, table, "load \(load)")
+                // One update for the first load and two for each reload, as before host heights existed.
+                XCTAssertEqual(table.updates, 2 * load - 1)
+            }
+            rows.inline.contentHeight = nil
+            XCTAssertEqual(table.updates, 5, "nothing changed")
+        }
+    }
+
+    func testScrollingReusedCellsWithoutHostHeightKeepsTableUpdatesLow() async throws {
+        try await withTable { server, rows, table in
+            self.answer(server, height: 90)
+            let source = ReusedInlineRows(page: self.page("/reused"))
+            table.dataSource = source
+            table.register(ReusedInlineCell.self, forCellReuseIdentifier: "inline")
+            rows.show()
+            await self.wait("loaded") { source.loads > 0 }
+            for step in 0..<120 {
+                let y = CGFloat(step < 60 ? step : 120 - step) * 40
+                table.contentOffset.y = min(y, max(0, table.contentSize.height - table.bounds.height))
+                try await Task.sleep(nanoseconds: 8_000_000)
+            }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            XCTAssertLessThanOrEqual(table.updates, 2 * source.configured)
+            XCTAssertTrue(table.visibleCells.allSatisfy { abs($0.bounds.height - 90) <= 1 })
+        }
+    }
+
     func testHostHeightSetInAVisibleCellBeforeInitializeResizesTheRow() async throws {
         try await withTable { _, rows, table in
             rows.show()
@@ -238,6 +274,42 @@ import SwiftUI
 private final class CountingTable: UITableView {
     var updates = 0
     override func beginUpdates() { updates += 1; super.beginUpdates() }
+}
+
+private final class ReusedInlineCell: UITableViewCell {
+    let inline = GravityInlineView(selector: "s")
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        inline.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(inline)
+        NSLayoutConstraint.activate([
+            inline.topAnchor.constraint(equalTo: contentView.topAnchor),
+            inline.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            inline.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            inline.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
+}
+
+@MainActor private final class ReusedInlineRows: NSObject, UITableViewDataSource {
+    let page: PageContext
+    var loads = 0
+    var configured = 0
+
+    init(page: PageContext) { self.page = page }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 40 }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        configured += 1
+        let cell = tableView.dequeueReusableCell(withIdentifier: "inline", for: indexPath) as! ReusedInlineCell
+        // Each row is its own page, so a reused cell loads again.
+        cell.inline.onLoaded = { [weak self] in self?.loads += 1 }
+        cell.inline.initialize(pageContext: PageContext(type: .other, data: [], location: page.location + "\(indexPath.row)"))
+        return cell
+    }
 }
 
 @MainActor private final class InlineRows: NSObject, UITableViewDataSource {
