@@ -135,4 +135,130 @@ import SwiftUI
         await wait("loaded again") { loads == 2 }
         XCTAssertEqual(inline.intrinsicContentSize.height, 130)
     }
+
+    private func withTable(_ body: (RecordingServer, InlineRows, CountingTable) async throws -> Void) async throws {
+        let fixture = TemporarySDKFixture()
+        let sdk = fixture.initialize()
+        let server = try RecordingServer()
+        try await server.start()
+        defer { server.stop(); withExtendedLifetime(fixture) {} }
+        sdk.proxyUrl = server.url
+        let rows = InlineRows()
+        let table = CountingTable(frame: UIScreen.main.bounds)
+        table.dataSource = rows
+        table.rowHeight = UITableView.automaticDimension
+        table.estimatedRowHeight = 44
+        let host = UIViewController()
+        host.view = table
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = host
+        rows.show = { window.makeKeyAndVisible() }
+        defer { window.isHidden = true; window.rootViewController = nil; rows.show = {} }
+        try await body(server, rows, table)
+    }
+
+    private func answer(_ server: RecordingServer, height: Int?, empty: Bool = false) {
+        let data = response(height: height, empty: empty)
+        server.setResponseHandler { _ in .init(json: ["user": ["uid": "u", "ses": "s"], "data": data]) }
+    }
+
+    private func expectRow(_ expected: CGFloat, _ rows: InlineRows, _ table: UITableView, _ message: String,
+                           file: StaticString = #filePath, line: UInt = #line) async throws {
+        // A late callback must not restore the previous height.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        table.layoutIfNeeded()
+        XCTAssertEqual(rows.inline.intrinsicContentSize.height, expected, message, file: file, line: line)
+        XCTAssertEqual(rows.cell.bounds.height, expected, accuracy: 1, message, file: file, line: line)
+    }
+
+    func testHostHeightUpdatesTheTableOnlyWhenItChanges() async throws {
+        try await withTable { server, rows, table in
+            self.answer(server, height: 90)
+            rows.inline.contentHeight = 130
+            rows.inline.initialize(pageContext: self.page("/table"))
+            rows.show()
+            await self.wait("loaded") { rows.loads == 1 }
+            XCTAssertEqual(table.updates, 0, "the height was known before the first layout")
+            try await self.expectRow(130, rows, table, "initial")
+            for (index, height) in [60, 200, 91].enumerated() {
+                rows.inline.contentHeight = CGFloat(height)
+                try await self.expectRow(CGFloat(height), rows, table, "changed to \(height)")
+                XCTAssertEqual(table.updates, index + 1)
+            }
+            rows.inline.contentHeight = nil
+            try await self.expectRow(90, rows, table, "campaign height again")
+        }
+    }
+
+    func testHostHeightInATableCollapsesWithoutContentAndReturns() async throws {
+        try await withTable { server, rows, table in
+            self.answer(server, height: 90)
+            rows.inline.contentHeight = 130
+            rows.inline.initialize(pageContext: self.page("/first"))
+            rows.show()
+            await self.wait("loaded") { rows.loads == 1 }
+            self.answer(server, height: nil, empty: true)
+            rows.inline.initialize(pageContext: self.page("/empty"))
+            await self.wait("collapsed") { rows.inline.intrinsicContentSize.height == 0 }
+            try await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertEqual(rows.inline.intrinsicContentSize.height, 0)
+            self.answer(server, height: 90)
+            rows.inline.initialize(pageContext: self.page("/third"))
+            await self.wait("loaded again") { rows.loads == 2 }
+            try await self.expectRow(130, rows, table, "content returned")
+        }
+    }
+
+    func testNewCampaignHeightResizesTheRow() async throws {
+        try await withTable { server, rows, table in
+            self.answer(server, height: 90)
+            rows.inline.initialize(pageContext: self.page("/first"))
+            rows.show()
+            await self.wait("loaded") { rows.loads == 1 }
+            try await self.expectRow(90, rows, table, "first")
+            for (index, height) in [50, 160].enumerated() {
+                self.answer(server, height: height)
+                rows.inline.initialize(pageContext: self.page("/next\(index)"))
+                await self.wait("loaded again") { rows.loads == index + 2 }
+                try await self.expectRow(CGFloat(height), rows, table, "campaign height \(height)")
+            }
+        }
+    }
+
+    func testHostHeightSetInAVisibleCellBeforeInitializeResizesTheRow() async throws {
+        try await withTable { _, rows, table in
+            rows.show()
+            await self.wait("shown") { rows.cell.window != nil }
+            rows.inline.contentHeight = 130
+            try await self.expectRow(130, rows, table, "not initialized yet")
+        }
+    }
+}
+
+private final class CountingTable: UITableView {
+    var updates = 0
+    override func beginUpdates() { updates += 1; super.beginUpdates() }
+}
+
+@MainActor private final class InlineRows: NSObject, UITableViewDataSource {
+    let cell = UITableViewCell()
+    let inline = GravityInlineView(selector: "s")
+    var loads = 0
+    var show: () -> Void = {}
+
+    override init() {
+        super.init()
+        inline.onLoaded = { [weak self] in self?.loads += 1 }
+        inline.translatesAutoresizingMaskIntoConstraints = false
+        cell.contentView.addSubview(inline)
+        NSLayoutConstraint.activate([
+            inline.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+            inline.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+            inline.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+            inline.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor)
+        ])
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { 1 }
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell { cell }
 }

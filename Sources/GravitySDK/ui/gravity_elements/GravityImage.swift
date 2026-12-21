@@ -22,7 +22,7 @@ struct GravityImage: View {
         return element.src
     }
     private var url: URL? {
-        guard let src = resolvedSrc, let url = URL(string: src), let scheme = url.scheme?.lowercased(),
+        guard let src = resolvedSrc, let url = EngagementTransport.url(src), let scheme = url.scheme?.lowercased(),
               !["http", "https"].contains(scheme) || url.host != nil
         else { return nil }
         return url

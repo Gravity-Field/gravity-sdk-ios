@@ -35,6 +35,24 @@ import UIKit
         }
         XCTAssertTrue(rendered)
     }
+    func testAddressWithUnescapedCharactersIsRequestedEncodedOnce() async throws {
+        let server = try RecordingServer(); try await server.start(); defer { server.stop() }
+        let bytes = png()
+        server.setResponseHandler { _ in .init(json: [:], rawBody: bytes) }
+        func src(_ name: String) -> String { server.url + "/\(name)%7Cb|c d-имя.png" }
+        for (name, view) in [("image", AnyView(GravityImage(element: try element(src("image")), onClickCallback: { _ in }))),
+                             ("background", AnyView(GravityBackgroundView(backgroundColor: nil, backgroundImage: src("background"), backgroundFit: nil))),
+                             ("web", AnyView(GravityWebview(element: try element(src("web")))))] {
+            let expected = "/\(name)%7Cb%7Cc%20d-%D0%B8%D0%BC%D1%8F.png"
+            let seen = expectation(description: "requested"); seen.assertForOverFulfill = false
+            server.observeRequests { if $0.path == expected { seen.fulfill() } }
+            let window = UIWindow(frame: UIScreen.main.bounds)
+            window.rootViewController = UIHostingController(rootView: view)
+            window.makeKeyAndVisible()
+            await fulfillment(of: [seen], timeout: 5)
+            window.isHidden = true; window.rootViewController = nil
+        }
+    }
     func testFailedPictureKeepsStartAlignedTextAtSameEdge() async throws {
         let gate = DispatchGroup(); gate.enter(); var held = true
         defer { if held { gate.leave() } }

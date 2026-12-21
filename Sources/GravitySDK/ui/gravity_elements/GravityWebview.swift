@@ -10,7 +10,7 @@ struct GravityWebview: View {
 
     private var url: URL? {
         guard let src = element.src else { return nil }
-        return URL(string: src)
+        return EngagementTransport.url(src)
     }
 
     var body: some View {

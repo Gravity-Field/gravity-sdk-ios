@@ -46,7 +46,7 @@ struct GravityBottomSheetContent: View {
 
     private var hasUncachedRemoteImage: Bool {
         if let backgroundImage = style?.backgroundImage,
-           let url = URL(string: backgroundImage),
+           let url = EngagementTransport.url(backgroundImage),
            !url.isFileURL,
            !UIImageLoader.isCached(url)
         {
@@ -68,7 +68,7 @@ struct GravityBottomSheetContent: View {
             src = element.src
         }
         guard let src = src else { return nil }
-        return URL(string: src)
+        return EngagementTransport.url(src)
     }
 
     @State private var showSheet = false

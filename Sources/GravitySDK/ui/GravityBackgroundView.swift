@@ -9,7 +9,7 @@ struct GravityBackgroundView: View {
         if backgroundColor != nil || backgroundImage != nil {
             ZStack {
                 backgroundColor
-                if let backgroundImage, let url = URL(string: backgroundImage) {
+                if let backgroundImage, let url = EngagementTransport.url(backgroundImage) {
                     AsyncUIImage(url: url) { uiImage in
                         if let uiImage {
                             GravityScaledImageView(

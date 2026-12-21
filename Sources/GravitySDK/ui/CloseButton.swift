@@ -14,7 +14,7 @@ struct CloseButton: View {
 
     private var imageUrl: URL? {
         guard let image = close.image else { return nil }
-        return URL(string: image)
+        return EngagementTransport.url(image)
     }
 
     var body: some View {

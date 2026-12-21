@@ -38,15 +38,11 @@ public class GravityInlineView: UIView {
     /// Height of this placement in points instead of the campaign height; also reserved while the
     /// content loads. A placement without content still collapses to zero.
     public var contentHeight: CGFloat? {
-        get { pageContextProvider.contentHeight }
-        set {
-            pageContextProvider.provide(contentHeight: newValue)
-            // The first layout, for example of a table cell, comes before the content view renders.
-            guard hostingController == nil else { return }
-            heightConstraint?.constant = newValue ?? 0
-            invalidateIntrinsicContentSize()
-        }
+        didSet { applyHeight() }
     }
+    private var campaignHeight: CGFloat = 0
+    /// Only a finished load without content collapses the placement.
+    private var isEmpty = false
 
     /// Called on the main thread each time this placement has loaded content to show.
     public var onLoaded: (() -> Void)?
@@ -92,11 +88,13 @@ public class GravityInlineView: UIView {
             presentingViewController: { [weak self] in
                 self?.findPresentingViewController()
             },
-            changeHeight: { [weak self] height in
-                guard let self else { return }
-                self.heightConstraint?.constant = height
-                self.invalidateIntrinsicContentSize()
-                self.updateParentTableView()
+            changeHeight: { [weak self] in
+                self?.campaignHeight = $0
+                self?.applyHeight()
+            },
+            changeEmpty: { [weak self] in
+                self?.isEmpty = $0
+                self?.applyHeight()
             },
             onLoaded: { [weak self] in self?.onLoaded?() }
         )
@@ -111,6 +109,15 @@ public class GravityInlineView: UIView {
             hosting.view.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
         self.hostingController = hosting
+    }
+
+    /// A host height is applied before the content renders, so the table is updated only when it changes.
+    private func applyHeight() {
+        let height = contentHeight.map { isEmpty ? 0 : $0 } ?? campaignHeight
+        guard contentHeight == nil || heightConstraint?.constant != height else { return }
+        heightConstraint?.constant = height
+        invalidateIntrinsicContentSize()
+        updateParentTableView()
     }
 
     private func updateParentTableView() {
@@ -134,12 +141,6 @@ internal class PageContextProvider: ObservableObject {
     @Published private(set) var rules: [RtRule]?
 
     @Published private(set) var placeholderId: String?
-    @Published private(set) var contentHeight: CGFloat?
-
-    func provide(contentHeight: CGFloat?) {
-        guard self.contentHeight != contentHeight else { return }
-        self.contentHeight = contentHeight
-    }
 
     func provide(placeholderId: String?) {
         guard self.placeholderId != placeholderId else { return }
@@ -167,6 +168,7 @@ private struct GravityInlineContentView: View {
     let loader: AnyView?
     let presentingViewController: () -> UIViewController?
     let changeHeight: (CGFloat) -> Void
+    let changeEmpty: (Bool) -> Void
     let onLoaded: () -> Void
 
     @StateObject private var contentState = InlineContentState<Campaign>()
@@ -266,22 +268,15 @@ private struct GravityInlineContentView: View {
             }
         }
         .onReceive(contentState.$height) { height in
-            if let height, pageContextProvider.contentHeight == nil { changeHeight(height) }
-        }
-        .onReceive(
-            Publishers.CombineLatest4(pageContextProvider.$contentHeight, contentState.$isLoading, contentState.$value, contentState.$openingID)
-                .map { requested, isLoading, campaign, openingID -> CGFloat? in
-                    // Only a finished load without content collapses the placement.
-                    let isEmpty = !isLoading && openingID != nil
-                        && campaign?.firstInlineRootContent(placeholderId: pageContextProvider.placeholderId) == nil
-                    return requested.map { isEmpty ? 0 : $0 }
-                }
-                .removeDuplicates()
-        ) { height in
             if let height { changeHeight(height) }
         }
-        .onReceive(pageContextProvider.$contentHeight.dropFirst()) { requested in
-            if requested == nil { changeHeight(contentState.height ?? 0) }
+        // Delivered after the state is stored: a table update lays out at once and would read the old state.
+        .onReceive(
+            Publishers.CombineLatest3(contentState.$isLoading, contentState.$value, contentState.$openingID)
+                .receive(on: DispatchQueue.main)
+        ) { _ in
+            changeEmpty(!isLoading && contentState.openingID != nil
+                && campaign?.firstInlineRootContent(placeholderId: pageContextProvider.placeholderId) == nil)
         }
         .background(InlinePlacementLifecycle(onMount: {
             contentState.appear()
