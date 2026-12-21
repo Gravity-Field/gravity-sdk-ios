@@ -56,6 +56,12 @@ internal final class InAppPresentation {
         else { completion(false) }
     }
 
+    /// The end of the display time is not a refusal: a step already being prepared still opens.
+    func expire() {
+        if isOpen, step != nil { stepRemoval = true }
+        close()
+    }
+
     func close(completion: @escaping (Bool) -> Void = { _ in }) {
         guard result == nil, !isClosing, canDismiss() else { completion(false); return }
         if !stepRemoval { step = nil }

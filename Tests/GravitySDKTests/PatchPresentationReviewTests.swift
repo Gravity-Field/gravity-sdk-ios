@@ -52,6 +52,23 @@ import NetworkTestGuard
         if removed { XCTAssertTrue(h.children.isEmpty, "step appeared after explicit dismissal") }
     }
 
+    func testStepOpensWhenItsSnackbarExpiresDuringPreparation() async throws {
+        for closeOnClick in [true, false] {
+            let f = TemporarySDKFixture()
+            let sdk = f.initialize(GravitySDK(apiKey:f.apiKey, section:f.section, gravityEventCallback:nil,productViewBuilder:nil,productFilter:nil,uiSettings:nil, inAppPreparation:InAppPreparation{ c,_ in if c.contentId == "b" { try await Task.sleep(nanoseconds:2_000_000_000) }; return c }, visibleImpressionStore:VisibleImpressionStore(fileURL:f.root.appendingPathComponent("file"))))
+            let (w,h) = window()
+            defer { w.isHidden = true; w.rootViewController = nil; withExtendedLifetime(f){} }
+            let a = try JSONDecoder().decode(CampaignContent.self, from: Data(#"{"contentId":"a","templateSystemName":"snackbar-1","deliveryMethod":"snackbar","contentType":"native","variables":{"frameUI":{"container":{"style":{}},"params":{"duration":1}},"elements":[{"type":"text","text":"a"}]}}"#.utf8))
+            XCTAssertTrue(sdk.showBackendContent(h,a,campaign([a,snack("b",step:1)])))
+            let view = try XCTUnwrap(h.children.first as? UIHostingController<GravitySnackbarContent>)
+            view.rootView.onClickCallback(OnClickModel(action:.openStep,step:1,closeOnClick:closeOnClick))
+            try await Task.sleep(nanoseconds:1_600_000_000)
+            XCTAssertTrue(h.children.isEmpty, "the first snackbar has expired")
+            try await Task.sleep(nanoseconds:900_000_000)
+            XCTAssertEqual(h.children.compactMap{ ($0 as? UIHostingController<GravitySnackbarContent>)?.rootView.content.contentId },["b"], "closeOnClick=\(closeOnClick)")
+        }
+    }
+
     func testUnusableStep() async throws {
         let f = TemporarySDKFixture()
         let sdk = f.initialize()

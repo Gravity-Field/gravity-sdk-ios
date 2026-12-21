@@ -10,6 +10,8 @@ struct GravitySnackbarContent: View {
     var onImpression: () -> Void = {}
     let onClickCallback: (OnClickModel) -> Void
     let onDismiss: () -> Void
+    /// The display time ended; a swipe by the user calls `onDismiss`.
+    var onExpire: (() -> Void)?
     var onContentSizeChange: () -> Void = {}
 
     @State private var hasSentImpression = false
@@ -72,7 +74,7 @@ struct GravitySnackbarContent: View {
 
     @MainActor private func startDismissalTimer() {
         let visible = $showSnackbar
-        let dismiss = onDismiss
+        let dismiss = onExpire ?? onDismiss
         dismissalTimer.start(after: content.snackbarDuration) {
             withAnimation(.easeIn(duration: 0.3)) {
                 visible.wrappedValue = false

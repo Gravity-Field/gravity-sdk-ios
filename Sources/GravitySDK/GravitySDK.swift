@@ -1918,6 +1918,7 @@ public class GravitySDK {
                 )
             },
             onDismiss: dismiss,
+            onExpire: { presentation.expire() },
             onContentSizeChange: {
                 // iOS 14/15 do not automatically resize a host whose initially
                 // empty SwiftUI content becomes visible.
@@ -2211,7 +2212,7 @@ public class GravitySDK {
                       formOpening.map({ $0.session.owns($0.id) }) ?? true,
                       impressionSession?.isValid ?? true else { rejectPresentation(); return }
 
-                if stepDismiss != nil || closeOnClick {
+                if source?.isOpen != false, stepDismiss != nil || closeOnClick {
                     if let stepToken, let source, !source.beginStepRemoval(stepToken) { return }
                     if stepDismiss != nil, interrupted || UIApplication.shared.applicationState != .active {
                         rejectPresentation(); return
