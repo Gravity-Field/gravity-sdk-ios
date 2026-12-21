@@ -23,7 +23,7 @@ final class EventRetryRuleTests: XCTestCase {
     private func queue(_ sender: ScriptedSender, file: URL? = nil) -> OfflineEventQueue {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file ?? self.file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, paceSleep: { _ in }, send: { try await sender.send($0) })
     }
 
@@ -213,7 +213,7 @@ final class EventRetryRuleTests: XCTestCase {
         try write([entry("a")])
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 }, retrySleep: { nanos in
                 sleeps.append(nanos)
-                try await Task.sleep(nanoseconds: UInt64.max)
+                try await Task.sleep(nanoseconds: endlessPause)
             }, report: sink.add, clock: { clocks.mono }, monitorFactory: { nil }, send: { try await sender.send($0) })
         await q.start()
         for _ in 0..<3 { await q.flush() }
@@ -281,7 +281,7 @@ final class EventRetryRuleTests: XCTestCase {
         let started = expectation(description: "deferred send started")
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { _ in
                 started.fulfill()
                 try await Task.sleep(nanoseconds: 30_000_000_000)
@@ -355,7 +355,7 @@ final class EventRetryRuleTests: XCTestCase {
             try write([entry()])
             let clocks = clocks
             let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-                retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+                retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
                 clock: { clocks.mono }, monitorFactory: { nil }, send: { _ in throw EventNotSent(cause: cause) })
             await q.flush()
             XCTAssertEqual(sink.reports, expected, "\(cause)")

@@ -89,7 +89,7 @@ final class SentryNoWakeTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let sender = ScriptedSender([.failure(URLError(.notConnectedToInternet))], fallback: .success(.ok()))
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"),
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, monitorFactory: { nil },
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, monitorFactory: { nil },
             send: { try await sender.send($0) })
         await queue.start()
         _ = await queue.submit(body: body, generation: queue.generationToken())

@@ -264,7 +264,7 @@ final class EventQueueStoreTests: XCTestCase {
         reads.fails = true
         let sink = QueueReportSink()
         let queue = OfflineEventQueue(fileURL: file, now: { clocks.wall },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, read: { try reads.read($0) }, send: { _ in .ok() })
         await queue.start()
         XCTAssertEqual(reads.count, 1)
@@ -304,7 +304,7 @@ final class EventQueueStoreTests: XCTestCase {
         let sink = QueueReportSink()
         let sender = ScriptedSender(fallback: .success(.ok()))
         let queue = OfflineEventQueue(fileURL: file, now: { clocks.wall },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, write: { try fault.write($0, to: $1) },
             send: { entry in
                 let response = try await sender.send(entry)

@@ -27,7 +27,7 @@ final class EventQueuePaceTests: XCTestCase {
                        paceSleep: @escaping @Sendable (UInt64) async throws -> Void) -> OfflineEventQueue {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) },
             clock: { clocks.mono }, monitorFactory: { nil }, paceSleep: paceSleep,
             send: { try await sender.send($0) })
     }
@@ -57,7 +57,7 @@ final class EventQueuePaceTests: XCTestCase {
         let gaps = TestRequestRecorder<UInt64>()
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) },
             clock: { clocks.mono }, monitorFactory: { nil },
             paceSleep: { nanos in gaps.append(nanos); clocks.advance(TimeInterval(nanos) / 1e9) },
             send: { _ in clocks.advance(0.15); return .ok() })
@@ -71,7 +71,7 @@ final class EventQueuePaceTests: XCTestCase {
         let gaps = TestRequestRecorder<UInt64>()
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) },
             clock: { clocks.mono }, monitorFactory: { nil },
             paceSleep: { nanos in gaps.append(nanos) },
             send: { _ in clocks.advance(0.3); return .ok() })
@@ -102,7 +102,7 @@ final class EventQueuePaceTests: XCTestCase {
         // A pace wait that only ends when it is cancelled.
         let q = queue(sender) { nanos in
             waiting.append(nanos)
-            try await Task.sleep(nanoseconds: UInt64.max)
+            try await Task.sleep(nanoseconds: endlessPause)
         }
         let flush = Task { await q.flush() }
         await eventually { waiting.values.count == 1 }
@@ -125,7 +125,7 @@ final class EventQueuePaceTests: XCTestCase {
         let sender = ScriptedSender()
         let q = queue(sender) { nanos in
             waiting.append(nanos)
-            try await Task.sleep(nanoseconds: UInt64.max)
+            try await Task.sleep(nanoseconds: endlessPause)
         }
         let flush = Task { await q.flush() }
         await eventually { waiting.values.count == 1 }

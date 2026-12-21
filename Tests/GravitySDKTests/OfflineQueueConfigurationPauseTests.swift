@@ -32,7 +32,7 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file, settings: { settings?.value ?? OfflineQueueSettings() },
             now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { try await sender.send($0) })
     }
 
@@ -94,7 +94,7 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
         try JSONEncoder().encode([OfflineEventQueue.Entry(id: UUID(), createdAt: clocks.wall, body: eventBody())]).write(to: other)
         let clocks = clocks
         let second = OfflineEventQueue(fileURL: other, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { _ in .status(401) })
         await second.flush()
         let kind = await second.pauseKindForTests()
@@ -261,7 +261,7 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
         let gate = GatedSender()
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { try await gate.send($0) })
         let flush = Task { await q.flush() }
         await eventually { await gate.waiting == 1 }
@@ -284,7 +284,7 @@ final class OfflineQueueConfigurationPauseTests: XCTestCase {
         let gate = GatedSender()
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { try await gate.send($0) })
         let submit = Task { await q.submit(body: eventBody(), generation: q.generationToken()) }
         await eventually { await gate.waiting == 1 }

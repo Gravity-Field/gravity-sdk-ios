@@ -23,7 +23,7 @@ final class EventQueueClearTests: XCTestCase {
     private func queue(_ sender: ScriptedSender, write: (@Sendable (Data, URL) throws -> Void)? = nil) -> OfflineEventQueue {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil },
             write: write ?? { data, url in try data.write(to: url, options: .atomic) },
             send: { try await sender.send($0) })
@@ -221,7 +221,7 @@ final class EventQueueClearTests: XCTestCase {
         let gate = HeldSender()
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { try await gate.send($0) })
         let drain = Task { await q.flush() }
         await eventually("the send is on the wire") { await gate.waiting == 1 }
@@ -272,7 +272,7 @@ final class EventQueueClearTests: XCTestCase {
         let delivery = VisibleImpressionDelivery(send: { value in
             if value == "u2" { throw URLError(.notConnectedToInternet) }
         }, retryable: { _ in true }, sleep: { _ in }, store: store,
-           retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) })
+           retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) })
         await delivery.resumePending()
         await delivery.stop()
         let restored = VisibleImpressionStore(fileURL: url)

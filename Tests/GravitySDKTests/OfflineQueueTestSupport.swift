@@ -2,6 +2,9 @@ import Foundation
 import XCTest
 @testable import GravitySDK
 
+/// A wait that a test ends by cancelling it. `UInt64.max` returns at once on some simulators.
+let endlessPause: UInt64 = 3_600_000_000_000
+
 /// Wall and monotonic test clocks that always advance together.
 final class TestClocks: @unchecked Sendable {
     private let lock = NSLock()

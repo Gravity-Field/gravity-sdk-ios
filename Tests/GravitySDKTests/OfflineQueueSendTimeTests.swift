@@ -22,7 +22,7 @@ final class OfflineQueueSendTimeTests: XCTestCase {
         try Data("[]".utf8).write(to: file)
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, settings: { settings.value }, now: { clocks.wall },
-            jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) },
             report: sink.add, clock: { clocks.mono }, monitorFactory: { nil },
             paceSleep: { clocks.advance(Double($0) / 1_000_000_000) }, send: { try await sender.send($0) })
         queues.append(q)

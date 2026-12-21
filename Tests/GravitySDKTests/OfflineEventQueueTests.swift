@@ -188,7 +188,7 @@ extension OfflineEventQueueTests {
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"), now: { clocks.wall },
             jitter: { 0.5 }, retrySleep: { nanos in
                 sleeps.append(nanos)
-                try await Task.sleep(nanoseconds: UInt64.max)
+                try await Task.sleep(nanoseconds: endlessPause)
             }, clock: { clocks.mono }, monitorFactory: { nil }, send: { try await sender.send($0) })
         await queue.start()
         _ = await queue.submit(body: body, generation: queue.generationToken())
@@ -532,7 +532,7 @@ extension OfflineEventQueueTests {
         let resumed = expectation(description: "request success resumes network pause")
         let sender = NetworkRecoverySender(resumed)
         let queue = OfflineEventQueue(fileURL: root.appendingPathComponent("events.json"),
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, monitorFactory: { nil },
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, monitorFactory: { nil },
             send: { try await sender.send($0) })
         await queue.start()
         _ = await queue.submit(body: body, generation: queue.generationToken())

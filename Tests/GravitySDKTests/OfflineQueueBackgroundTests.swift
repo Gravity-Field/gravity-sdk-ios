@@ -42,7 +42,7 @@ final class OfflineQueueBackgroundTests: XCTestCase {
     }
 
     private func queue(_ send: @escaping OfflineEventQueue.Sender,
-                       retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { _ in try await Task.sleep(nanoseconds: UInt64.max) })
+                       retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { _ in try await Task.sleep(nanoseconds: endlessPause) })
         -> OfflineEventQueue {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 }, retrySleep: retrySleep,

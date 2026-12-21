@@ -191,7 +191,7 @@ extension EventResponseTolerantTests {
     private func deferredQueue(_ fixture: TemporarySDKFixture, sink: QueueReportSink) -> OfflineEventQueue {
         let reference = TolerantQueueReference()
         let queue = OfflineEventQueue(fileURL: fixture.root.appendingPathComponent("deferred/events.json"),
-            jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) },
             report: sink.add, identityLifetime: EventIdentityLifetime(storage: Prefs.shared),
             monitorFactory: { nil }, send: { entry in
                 guard let queue = reference.value else { throw CancellationError() }

@@ -28,7 +28,7 @@ final class OfflineQueueConfigurationProbeTests: XCTestCase {
     private func makeQueue(settings: OfflineQueueConfiguration? = nil,
                            report: (@Sendable (QueueReport) -> Void)? = nil,
                            write: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) },
-                           retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+                           retrySleep: @escaping @Sendable (UInt64) async throws -> Void = { _ in try await Task.sleep(nanoseconds: endlessPause) },
                            send: @escaping OfflineEventQueue.Sender) -> OfflineEventQueue {
         let clocks = clocks
         let q = OfflineEventQueue(fileURL: file, settings: { settings?.value ?? OfflineQueueSettings() },

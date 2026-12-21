@@ -565,7 +565,7 @@ extension OfflineEventWireTests {
                                fault: DeferredWriteFault) -> OfflineEventQueue {
         let reference = ReplayQueueReference()
         let queue = OfflineEventQueue(fileURL: fixture.root.appendingPathComponent("deferred/events.json"),
-            now: { clocks.wall }, jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) },
+            now: { clocks.wall }, jitter: { 0.5 }, retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) },
             report: sink.add, identityLifetime: EventIdentityLifetime(storage: Prefs.shared), clock: { clocks.mono },
             monitorFactory: { nil }, write: { try fault.write($0, to: $1) }, send: { entry in
                 guard let queue = reference.value else { throw CancellationError() }

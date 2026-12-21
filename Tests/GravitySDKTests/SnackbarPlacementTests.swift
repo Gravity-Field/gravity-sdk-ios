@@ -58,6 +58,7 @@ final class SnackbarPlacementTests: XCTestCase {
     }
 
     @MainActor func testAccessibilityEscapeDismissesSnackbarOnce() async throws {
+        try await requireAccessibilityElements()
         let appeared = expectation(description: "snackbar accessible after first frame")
         let closed = expectation(description: "escape closes snackbar")
         var closes = 0
@@ -158,6 +159,8 @@ final class SnackbarPlacementTests: XCTestCase {
         print("Tab switch before: hosting=\(hosting.view.frame), ambiguous=\(hosting.view.hasAmbiguousLayout)")
 
         tabs.selectedIndex = 1
+        // Some iOS versions keep the hidden tab in the window; the anchor must be gone here.
+        if navigation.navigationBar.window != nil { navigation.view.removeFromSuperview() }
         tabs.view.setNeedsLayout()
         window.layoutIfNeeded()
         await layout(hosting, in: tabs)
@@ -223,6 +226,7 @@ final class SnackbarPlacementTests: XCTestCase {
     }
 
     @MainActor func testHostingViewExposesAccessibilityElements() async throws {
+        try await requireAccessibilityElements()
         let parent = UIViewController()
         let window = show(parent)
         defer { window.isHidden = true; window.rootViewController = nil }
@@ -248,6 +252,15 @@ final class SnackbarPlacementTests: XCTestCase {
         let campaign = Campaign(payload: [CampaignVariation(campaignId: "placement-campaign",
             experienceId: "e", variationId: "v", decisionId: "d")])
         return (fixture, sdk, content, campaign)
+    }
+
+    /// Some iOS versions build SwiftUI accessibility elements only for an assistive technology.
+    @MainActor private func requireAccessibilityElements() async throws {
+        let plain = UIHostingController(rootView: Text("plain"))
+        let window = show(plain)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        for _ in 0..<50 where (plain.view.accessibilityElements ?? []).isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        try XCTSkipIf((plain.view.accessibilityElements ?? []).isEmpty, "No SwiftUI accessibility elements even without the SDK")
     }
 
     @MainActor private func show(_ parent: UIViewController) -> UIWindow {

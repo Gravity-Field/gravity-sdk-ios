@@ -21,7 +21,7 @@ final class EventRetryAfterTests: XCTestCase {
     private func queue(_ sender: ScriptedSender) -> OfflineEventQueue {
         let clocks = clocks
         return OfflineEventQueue(fileURL: file, now: { clocks.wall }, jitter: { 0.5 },
-            retrySleep: { _ in try await Task.sleep(nanoseconds: UInt64.max) }, report: sink.add,
+            retrySleep: { _ in try await Task.sleep(nanoseconds: endlessPause) }, report: sink.add,
             clock: { clocks.mono }, monitorFactory: { nil }, send: { try await sender.send($0) })
     }
 
