@@ -1,11 +1,21 @@
 import SwiftUI
 
+/// Compared by the load it belongs to: a bare closure in the environment is never equal
+/// to its previous value and rebuilds every product card on each update of the placement.
+struct ContentCurrentCheck: Equatable {
+    let loadID: UUID?
+    let isCurrent: () -> Bool
+
+    func callAsFunction() -> Bool { isCurrent() }
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.loadID == rhs.loadID }
+}
+
 private struct ContentCurrentKey: EnvironmentKey {
-    static let defaultValue: () -> Bool = { true }
+    static let defaultValue = ContentCurrentCheck(loadID: nil, isCurrent: { true })
 }
 
 extension EnvironmentValues {
-    var gravityContentIsCurrent: () -> Bool {
+    var gravityContentIsCurrent: ContentCurrentCheck {
         get { self[ContentCurrentKey.self] }
         set { self[ContentCurrentKey.self] = newValue }
     }

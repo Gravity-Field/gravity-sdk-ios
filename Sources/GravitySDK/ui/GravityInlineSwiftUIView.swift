@@ -107,7 +107,8 @@ public struct GravityInlineSwiftUIView: View {
                                 )
                             }
                         )
-                        .environment(\.gravityContentIsCurrent, { [openingID = contentState.openingID] in
+                        .environment(\.gravityContentIsCurrent, ContentCurrentCheck(loadID: contentState.openingID) {
+                            [openingID = contentState.openingID] in
                             contentState.isCurrent(openingID: openingID)
                         })
                     }

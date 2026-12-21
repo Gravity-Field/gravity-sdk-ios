@@ -302,7 +302,7 @@ private struct GravityInlineListItemView: View {
                         )
                     }
                 )
-                .environment(\.gravityContentIsCurrent, item.isCurrent)
+                .environment(\.gravityContentIsCurrent, ContentCurrentCheck(loadID: item.id, isCurrent: item.isCurrent))
             }
             .frame(maxWidth: .infinity)
             .applyIf(style?.padding != nil) {

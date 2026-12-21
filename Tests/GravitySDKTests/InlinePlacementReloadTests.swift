@@ -137,6 +137,47 @@ final class InlinePlacementReloadTests: XCTestCase {
         }
     }
 
+    private final class CountingBuilder: ProductViewBuilder {
+        var builds = 0
+        func build(slot: Slot, content: CampaignContent, campaign: Campaign) -> AnyView {
+            builds += 1
+            return AnyView(Color.red.frame(width: 80, height: 80))
+        }
+    }
+
+    @MainActor func testParentUpdatesDoNotRebuildProductCards() async throws {
+        for container in ["row", "grid"] {
+            for placement in [Placement.uikit, .swiftui] {
+                let fixture = TemporarySDKFixture()
+                let server = try RecordingServer(); try await server.start()
+                defer { server.stop(); withExtendedLifetime(fixture) {} }
+                let builder = CountingBuilder()
+                let sdk = GravitySDK(apiKey: "test", section: "test", gravityEventCallback: nil, productViewBuilder: builder,
+                    productFilter: nil, uiSettings: nil, visibleImpressionStore: VisibleImpressionStore(
+                        fileURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+                sdk.proxyUrl = server.url
+                fixture.initialize(sdk)
+                let slots: [[String: Any]] = (0..<4).map { ["item": [:], "strId": $0, "slotId": String($0), "fallback": false] }
+                server.setResponseHandler { _ in .init(json: ["data": [["payload": [["campaignId": "c", "experienceId": "e", "variationId": "v", "decisionId": "d", "contents": [[
+                    "contentId": "products", "deliveryMethod": "inline", "contentType": "native",
+                    "variables": ["frameUI": ["container": ["style": ["size": ["height": 300]]]],
+                                  "elements": [["type": "products-container", "style": ["productContainerType": container]]]],
+                    "products": ["strategyId": "s", "fallback": false, "slots": slots]
+                ]]]]]]]) }
+                let config = Configuration()
+                let mounted = mount(placement, config); defer { mounted.close() }
+                await eventually { builder.builds > 0 }
+                try await Task.sleep(nanoseconds: 300_000_000)
+                let builds = builder.builds
+                for _ in 0..<10 {
+                    mounted.update(config)
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                XCTAssertEqual(builder.builds, builds, "\(container) \(placement)")
+            }
+        }
+    }
+
     @MainActor func testIdenticalInitializeKeepsEveryMountedPlacement() async throws {
         for placement in Placement.allCases {
             let fixture = TemporarySDKFixture()
