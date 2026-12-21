@@ -51,6 +51,9 @@ internal final class SessionManager {
     private let storage: UserIdStorage
     private var version: UInt64 = 0
     private var contentOwner: UInt64 = 0
+    /// The custom user before a repeated `initialize`, until the host names a user or anonymous
+    /// inline content loads. The same user keeps the loaded inline content.
+    private var pendingContentUser: String?
     // Only reset/restore replace the device's anonymous identity.
     private var identityVersion: UInt64 = 0
     private var instanceVersion: UInt64 = 0
@@ -77,7 +80,12 @@ internal final class SessionManager {
     var generation: UInt64 { scoped { version } }
     var contentIdentity: UInt64 { scoped { contentOwner } }
     func isIdentityCurrent(_ value: UInt64) -> Bool { scoped { contentOwner == value } }
-    func contentSnapshot() -> (generation: UInt64, owner: UInt64) { scoped { (version, contentOwner) } }
+    func contentSnapshot() -> (generation: UInt64, owner: UInt64) {
+        scoped {
+            if pendingContentUser != nil { changeContentOwnerLocked() }
+            return (version, contentOwner)
+        }
+    }
     var parkedRequestCount: Int { scoped { waiters.count } }
     func isCurrent(_ generation: UInt64) -> Bool { scoped { version == generation } }
 
@@ -99,9 +107,19 @@ internal final class SessionManager {
     /// its UID still belongs to this device until reset/restore changes identity.
     func invalidate() { scoped { invalidateContentLocked() } }
 
-    func invalidateInstance(identityChanged: Bool = false) {
+    /// Invalidates requests for a new custom user or session; `previous` is nil for the anonymous user.
+    func invalidate(previous: String?, next: String) {
+        scoped {
+            let owner = pendingContentUser ?? previous
+            invalidateContentLocked(identityChanged: owner != next)
+            pendingContentUser = nil
+        }
+    }
+
+    func invalidateInstance(identityChanged: Bool = false, previousUser: String? = nil) {
         scoped {
             instanceVersion &+= 1
+            if let previousUser { pendingContentUser = previousUser }
             // A dispatched anonymous initializer still belongs to this device.
             invalidateContentLocked(identityChanged: identityChanged)
         }
@@ -120,7 +138,11 @@ internal final class SessionManager {
     private func invalidateContentLocked(identityChanged: Bool = true) {
         version &+= 1
         releaseWaiters()
-        guard identityChanged else { return }
+        if identityChanged { changeContentOwnerLocked() }
+    }
+
+    private func changeContentOwnerLocked() {
+        pendingContentUser = nil
         contentOwner &+= 1
         // Observers may read the generation, so notify after releasing the session lock.
         DispatchQueue.main.async { [weak self] in

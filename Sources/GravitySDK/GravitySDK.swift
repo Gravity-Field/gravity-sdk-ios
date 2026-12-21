@@ -255,7 +255,8 @@ public class GravitySDK {
             previous?.presentationGate.reset()
             // Reject old choose configurations before session invalidation wakes waiters.
             previous?.repository.invalidateChooseInstance(nextInstanceID: next.chooseInstanceID)
-            previous?.repository.sessionManager.invalidateInstance(identityChanged: configurationChanged || previous?._user != nil || previous?.repository !== next.repository)
+            previous?.repository.sessionManager.invalidateInstance(
+                identityChanged: configurationChanged || previous?.repository !== next.repository, previousUser: previous?._user?.custom)
             previous?.formOpenings.invalidateForms()
             previous?.invalidateTooltip()
         }
@@ -423,7 +424,7 @@ public class GravitySDK {
                 eventIdentityLifetime.endInMemory()
                 presentationGate.reset()
                 presentationRevision.invalidate()
-                repository.sessionManager.invalidate()
+                repository.sessionManager.invalidate(previous: _user?.custom, next: userId)
                 invalidateTooltip(identityChange: true)
                 repository.invalidatePendingPresentations()
                 formOpenings.invalidateForms()

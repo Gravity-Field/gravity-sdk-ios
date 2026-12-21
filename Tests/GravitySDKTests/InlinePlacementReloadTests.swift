@@ -100,6 +100,43 @@ final class InlinePlacementReloadTests: XCTestCase {
         }
     }
 
+    @MainActor func testNewSessionOfSameUserKeepsEveryMountedPlacement() async throws {
+        let savedUID = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(savedUID, forKey: "gravity_user_id") }
+        for placement in Placement.allCases {
+            let fixture = TemporarySDKFixture()
+            let server = try RecordingServer(); try await server.start()
+            defer { server.stop(); withExtendedLifetime(fixture) {} }
+            var loads = 0, impressions = 0
+            let callback: GravityEventCallback = {
+                if $0 is ContentLoadEvent { loads += 1 }
+                if $0 is ContentImpressionEvent { impressions += 1 }
+            }
+            fixture.initialize(callback: callback, proxyUrl: server.url).setUser(userId: "old", sessionId: "first")
+            server.setResponseHandler { [self] _ in .init(json: ["user": ["uid": "device", "ses": "session"], "data": content(height: 80)]) }
+            let config = Configuration()
+            let mounted = mount(placement, config); defer { mounted.close() }
+            await eventually { loads == 1 }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let originalImpressions = impressions
+            GravitySDK.instance.setUser(userId: "old", sessionId: "second")
+            mounted.update(config)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let sdk = fixture.initialize(callback: callback, proxyUrl: server.url)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            sdk.setUser(userId: "old", sessionId: "third")
+            mounted.update(config)
+            try await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertEqual(choose(server).count, 1, "\(placement)")
+            XCTAssertEqual(loads, 1, "\(placement)")
+            XCTAssertEqual(impressions, originalImpressions, "\(placement)")
+            let next = fixture.initialize(callback: callback, proxyUrl: server.url)
+            next.setUser(userId: "new", sessionId: "third")
+            await eventually { loads == 2 }
+            XCTAssertEqual(choose(server).count, 2, "A new user reloads once: \(placement)")
+        }
+    }
+
     @MainActor func testIdenticalInitializeKeepsEveryMountedPlacement() async throws {
         for placement in Placement.allCases {
             let fixture = TemporarySDKFixture()
