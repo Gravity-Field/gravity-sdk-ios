@@ -100,6 +100,71 @@ final class InlinePlacementReloadTests: XCTestCase {
         }
     }
 
+    /// The first anonymous answer names the device; the sign-in arrives before it.
+    @MainActor func testSignInDuringTheFirstAnonymousRequestKeepsTheDeviceId() async throws {
+        let savedUID = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(savedUID, forKey: "gravity_user_id") }
+        for placement in Placement.allCases {
+            let fixture = TemporarySDKFixture()
+            let loaded = TestRequestRecorder<String>()
+            let server = try RecordingServer(); try await server.start()
+            defer { server.stop(); withExtendedLifetime(fixture) {} }
+            let sdk = fixture.initialize(callback: {
+                if let event = $0 as? ContentLoadEvent { loaded.append(event.content.contentId) }
+            }, proxyUrl: server.url)
+            try await sdk.resetUser()
+            server.setResponseHandler { [self] request in
+                let id = (request.body["user"] as? [String: Any])?["custom"] as? String
+                return .init(json: ["user": ["uid": "device", "ses": "session"], "data": content(height: 80, id: id ?? "anonymous")],
+                             delay: id == nil ? 0.4 : 0)
+            }
+            let mounted = mount(placement, Configuration())
+            defer { mounted.close() }
+            await eventually { choose(server).count == 1 }
+            sdk.setUser(userId: "new", sessionId: "session")
+            await eventually { !loaded.values.isEmpty }
+            XCTAssertEqual(loaded.values, ["new"], "\(placement)")
+            let uid = await sdk.getUserId()
+            XCTAssertEqual(uid, "device", "\(placement)")
+            XCTAssertEqual(choose(server).count, 2, "\(placement)")
+        }
+    }
+
+    /// Another request names the device: the waiting one of the previous user is not sent.
+    @MainActor func testSignInWhileAViewOpensTheSessionRequestsOnlyForTheNewUser() async throws {
+        let savedUID = UserDefaults.standard.string(forKey: "gravity_user_id")
+        defer { UserDefaults.standard.set(savedUID, forKey: "gravity_user_id") }
+        for placement in Placement.allCases {
+            let fixture = TemporarySDKFixture()
+            let loaded = TestRequestRecorder<String>()
+            let server = try RecordingServer(); try await server.start()
+            defer { server.stop(); withExtendedLifetime(fixture) {} }
+            let sdk = fixture.initialize(callback: {
+                if let event = $0 as? ContentLoadEvent { loaded.append(event.content.contentId) }
+            }, proxyUrl: server.url)
+            try await sdk.resetUser()
+            server.setResponseHandler { [self] request in
+                let id = (request.body["user"] as? [String: Any])?["custom"] as? String
+                return .init(json: ["user": ["uid": "device", "ses": "session"], "campaigns": [[String: Any]](),
+                                    "data": content(height: 80, id: id ?? "anonymous")],
+                             delay: request.path == "/visit" ? 0.4 : 0)
+            }
+            let view = Task { try await sdk.trackViewNoShow(pageContext: PageContext(type: .other, data: [], location: "/view")) }
+            await eventually { server.recorded.contains { $0.path == "/visit" } }
+            let mounted = mount(placement, Configuration())
+            defer { mounted.close() }
+            await eventually { sdk.inlineSessions.parkedRequestCount == 1 }
+            sdk.setUser(userId: "new", sessionId: "session")
+            await eventually { !loaded.values.isEmpty }
+            _ = try? await view.value
+            try await Task.sleep(nanoseconds: 100_000_000)
+            XCTAssertEqual(loaded.values, ["new"], "\(placement)")
+            XCTAssertEqual(choose(server).count, 1, "\(placement)")
+            let uid = await sdk.getUserId()
+            XCTAssertEqual(uid, "device", "\(placement)")
+        }
+    }
+
     @MainActor func testNewSessionOfSameUserKeepsEveryMountedPlacement() async throws {
         let savedUID = UserDefaults.standard.string(forKey: "gravity_user_id")
         defer { UserDefaults.standard.set(savedUID, forKey: "gravity_user_id") }

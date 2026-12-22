@@ -63,4 +63,48 @@ extension HostedPresentationTests {
         await cleanup(root, sdk)
         withExtendedLifetime(fixture) {}
     }
+
+    /// The button closes the sheet and the app opens its own browser over it.
+    @MainActor static func appScreenOverClosingSheet(_ root: UIViewController, _ server: RecordingServer) async {
+        for (animated, closesAll) in [(true, false), (false, false), (true, true)] {
+            cases += 1; events = []
+            let label = "app screen over closing sheet animated=\(animated) closesAll=\(closesAll)"
+            let browser = UIViewController()
+            browser.view.backgroundColor = .green
+            browser.modalPresentationStyle = .fullScreen
+            let sdk = sdk(server, callback: { event in
+                record(event)
+                if event is FollowUrlEvent { root.presentedViewController?.present(browser, animated: animated) }
+            })
+            let source = content("source", nil, .bottomSheet, server.url)
+            let campaign = Campaign(payload: [CampaignVariation(campaignId: "c", experienceId: "e", variationId: "v",
+                decisionId: "d", contents: [source])])
+            check(sdk.showBackendContent(root, source, campaign), label + " source accepted")
+            let ready = await wait(5) { session(root.presentedViewController)?.hasFired == true }
+            check(ready, label + " source visible")
+            guard ready, let shown = root.presentedViewController else { await cleanup(root, sdk); continue }
+            check(drawsSheet(shown), label + " sheet drawn")
+            click(shown, OnClickModel(action: .followUrl, url: "https://example.com", type: .webview, closeOnClick: true))
+            await pause(1.2)
+            check(browser.presentingViewController != nil && !browser.isBeingDismissed, label + " app screen stays")
+            check(events.filter { $0 == "close:source" }.count == 1, label + " close reported at once")
+            if closesAll { root.dismiss(animated: animated) } else { browser.dismiss(animated: animated) }
+            var drawnAgain = false
+            check(await wait {
+                drawnAgain = drawnAgain || drawsSheet(shown)
+                return root.presentedViewController == nil
+            }, label + " sheet leaves with it")
+            check(!drawnAgain, label + " closed sheet not drawn again")
+            await pause(0.4)
+            check(events.filter { $0 == "close:source" }.count == 1, label + " one close")
+            await cleanup(root, sdk)
+        }
+    }
+
+    /// Only an open sheet has its scroll view. SwiftUI updates a covered host once it is back in the window.
+    @MainActor private static func drawsSheet(_ host: UIViewController) -> Bool {
+        func find(_ view: UIView) -> Bool { view is UIScrollView || view.subviews.contains(where: find) }
+        guard let view = host.viewIfLoaded, view.window != nil else { return false }
+        return find(view)
+    }
 }

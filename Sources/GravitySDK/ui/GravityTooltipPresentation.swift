@@ -306,7 +306,7 @@ import SwiftUI
         }
         guard measure() else { hide(); if sampleFrame { sampleIdleFrame() }; return }
         if hiddenSince != nil { reveal() }
-        if deadline.map({ now() >= $0 }) == true { close(); return }
+        if deadline.map({ now() >= $0 }) == true { expire(); return }
         if sampleFrame, !impression.hasFired, let window, environment?.visible() ?? visibleFrame(visibilityView, window) {
             appearance.sample(visible: true, anchorVisibleFraction: anchor.visibleFraction(clippingTo: layoutInputs?.safe))
         }
@@ -355,9 +355,9 @@ import SwiftUI
     private func resumeTimer() {
         guard let remainingDuration else { return }
         deadline = now() + remainingDuration
-        if let environment { stopTimer = environment.schedule(remainingDuration) { [weak self] in self?.close() }; return }
+        if let environment { stopTimer = environment.schedule(remainingDuration) { [weak self] in self?.expire() }; return }
         let timer = Timer(timeInterval: max(0.001, remainingDuration), repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated { self?.expire() }
         }
         self.timer = timer; RunLoop.main.add(timer, forMode: .common)
     }
@@ -365,7 +365,7 @@ import SwiftUI
         guard presentation.isOpen else { return }
         silent = true
         anchor.ended(silently: true)
-        presentation.close()
+        presentation.expire()
     }
     @objc private func bodyTapped(_ recognizer: UITapGestureRecognizer) {
         guard root.bodyRect.contains(recognizer.location(in: root)) else { return }
@@ -407,6 +407,11 @@ import SwiftUI
         anchor.tooltipOwner = anchorOwnership
     }
     var outerRect: CGRect? { geometry?.rect }
+    /// The display time ended: a step already being prepared still opens.
+    private func expire() {
+        if presentation.isOpen && !silent && anchor.tooltipOwner == anchorOwnership { anchor.ended(silently: false) }
+        presentation.expire()
+    }
     func close(completion: @escaping (Bool) -> Void = { _ in }) {
         if presentation.isOpen && !silent && anchor.tooltipOwner == anchorOwnership { anchor.ended(silently: false) }
         presentation.close(completion: completion)

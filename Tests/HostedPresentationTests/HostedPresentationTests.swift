@@ -674,6 +674,7 @@ import UIKit
                     await coveredDismissal(root, server, method: method, result: result)
                 }
             }
+            await appScreenOverClosingSheet(root, server)
         }
         if mode == "inline-impressions" || mode == "all" {
             do { try await inlineImpressions(root, server) }

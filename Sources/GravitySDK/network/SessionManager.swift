@@ -61,7 +61,9 @@ internal final class SessionManager {
     private var session: String?
     private var uidOnDisk = false
     private var initializer: UUID?
+    private var contentInitializer: UUID?
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var released: [CheckedContinuation<Void, Never>] = []
     private var listener: ((String?) -> Void)?
     private var notifiedUid: String?
 
@@ -73,7 +75,13 @@ internal final class SessionManager {
 
     private func scoped<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock()
-        defer { lock.unlock() }
+        defer {
+            let resumed = released
+            released.removeAll()
+            lock.unlock()
+            // Resuming a task waits for its running cancellation handler, which takes this lock.
+            resumed.forEach { $0.resume() }
+        }
         return try body()
     }
 
@@ -88,6 +96,8 @@ internal final class SessionManager {
     }
     var parkedRequestCount: Int { scoped { waiters.count } }
     func isCurrent(_ generation: UInt64) -> Bool { scoped { version == generation } }
+    /// The answer of the content request in flight is the one that names this device.
+    var isOpeningDevice: Bool { scoped { uid == nil && initializer != nil && initializer == contentInitializer } }
 
     func setListener(_ listener: ((String?) -> Void)?) { scoped { self.listener = listener } }
 
@@ -98,9 +108,8 @@ internal final class SessionManager {
     }
 
     private func releaseWaiters() {
-        let pending = waiters
+        released.append(contentsOf: waiters.values)
         waiters.removeAll()
-        pending.values.forEach { $0.resume() }
     }
 
     /// Custom-user changes invalidate content but keep an anonymous initializer:
@@ -225,12 +234,12 @@ internal final class SessionManager {
             await withCheckedContinuation { continuation in
                 scoped {
                     if Task.isCancelled || initializer == nil || generation.map({ $0 != version }) == true
-                        || identityGeneration.map({ $0 != identityVersion }) == true { continuation.resume() }
+                        || identityGeneration.map({ $0 != identityVersion }) == true { released.append(continuation) }
                     else { waiters[id] = continuation }
                 }
             }
         }, onCancel: {
-            self.scoped { self.waiters.removeValue(forKey: id)?.resume() }
+            self.scoped { self.waiters.removeValue(forKey: id).map { self.released.append($0) } }
         })
     }
 
@@ -277,6 +286,7 @@ internal final class SessionManager {
                 guard initializer == nil else { return nil }
                 let owner = session == nil ? UUID() : nil
                 initializer = owner
+                if preserveSnapshot { contentInitializer = owner }
                 return Request(generation: generation, user: User(uid: uid, ses: session),
                                identityGeneration: identityVersion, instanceGeneration: raisedIdentity?.instanceGeneration ?? instanceVersion, initializer: owner)
             }

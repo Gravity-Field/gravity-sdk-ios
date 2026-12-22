@@ -88,9 +88,11 @@ public class GravityInlineView: UIView {
             presentingViewController: { [weak self] in
                 self?.findPresentingViewController()
             },
-            changeHeight: { [weak self] in
-                self?.campaignHeight = $0
-                self?.applyHeight()
+            changeHeight: { [weak self] height in
+                // Content without a campaign height does not inherit the previous one.
+                guard let self, height != nil || self.campaignHeight != 0 else { return }
+                self.campaignHeight = height ?? 0
+                self.applyHeight()
             },
             changeEmpty: { [weak self] in
                 self?.isEmpty = $0
@@ -168,7 +170,7 @@ private struct GravityInlineContentView: View {
     @ObservedObject var pageContextProvider: PageContextProvider
     let loader: AnyView?
     let presentingViewController: () -> UIViewController?
-    let changeHeight: (CGFloat) -> Void
+    let changeHeight: (CGFloat?) -> Void
     let changeEmpty: (Bool) -> Void
     let onLoaded: () -> Void
 
@@ -269,9 +271,7 @@ private struct GravityInlineContentView: View {
                 Color.clear
             }
         }
-        .onReceive(contentState.$height) { height in
-            if let height { changeHeight(height) }
-        }
+        .onReceive(contentState.$height) { changeHeight($0) }
         // Delivered after the state is stored: a table update lays out at once and would read the old state.
         .onReceive(
             Publishers.CombineLatest3(contentState.$isLoading, contentState.$value, contentState.$openingID)

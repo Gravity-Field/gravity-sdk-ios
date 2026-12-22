@@ -80,7 +80,7 @@ internal final class InlineContentState<Value>: ObservableObject {
                 let staleActive = self.active.map { !self.sessions.isCurrent($0.generation) } ?? false
                 let staleCompleted = self.invalidateCompletedIdentity()
                 guard staleActive || staleCompleted else { return }
-                if staleActive { self.clear() }
+                if staleActive { self.dropStaleActive() }
                 guard self.isMounted else { return }
                 self.isLoading = true
                 self.reloadRequested.send()
@@ -92,9 +92,11 @@ internal final class InlineContentState<Value>: ObservableObject {
         invalidateCompletedIdentity()
     }
 
+    /// The placement keeps its height until the new answer: a zero one would hide the loader
+    /// of the host and update its table while the host is changing it.
     @discardableResult private func invalidateCompletedIdentity() -> Bool {
         guard let completedGeneration, !sessions.isIdentityCurrent(completedGeneration) else { return false }
-        clear()
+        clearContent()
         return true
     }
 
@@ -109,8 +111,7 @@ internal final class InlineContentState<Value>: ObservableObject {
         invalidateCompletedIdentity()
         guard isMounted, !completed else { return nil }
         if let active, sessions.isCurrent(active.generation) { return nil }
-        pendingTask?.cancel()
-        pendingTask = nil
+        dropStaleActive()
         let snapshot = sessions.contentSnapshot()
         let load = Load(generation: snapshot.generation, owner: snapshot.owner)
         active = load
@@ -165,16 +166,33 @@ internal final class InlineContentState<Value>: ObservableObject {
 
     func isCurrent(_ load: Load) -> Bool { isCurrent(openingID: load.id) }
 
+    private func cancelActive() {
+        pendingTask?.cancel()
+        detachActive()
+    }
+
+    private func detachActive() {
+        active = nil
+        pendingTask = nil
+    }
+
+    /// The first anonymous answer still names the device after a sign-in: only its content is dropped.
+    private func dropStaleActive() {
+        if sessions.isOpeningDevice { detachActive() } else { cancelActive() }
+    }
+
     func clear() {
+        clearContent()
+        height = 0
+    }
+
+    private func clearContent() {
         completed = false
         completedGeneration = nil
         openingID = nil
-        active = nil
-        pendingTask?.cancel()
-        pendingTask = nil
+        cancelActive()
         value = nil
         pageContext = nil
-        height = 0
         isLoading = false
     }
 }

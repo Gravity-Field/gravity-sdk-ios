@@ -164,11 +164,12 @@ struct GravityBottomSheetContent: View {
                     showSheet = false
                 }
                 formOpening?.appeared = true
+                // Returning from under a screen of the app does not reopen a closed sheet.
                 if !hasSentImpression {
                     hasSentImpression = true
                     ContentEventService.instance.sendContentImpression(content, campaign)
+                    showSheet = true
                 }
-                showSheet = true
             }
         .environment(\.gravityFormOpening, formOpening)
     }

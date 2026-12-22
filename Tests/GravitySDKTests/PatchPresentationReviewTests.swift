@@ -69,6 +69,42 @@ import NetworkTestGuard
         }
     }
 
+    func testStepOpensWhenItsTooltipExpiresDuringPreparation() async throws {
+        for closeOnClick in [true, false] {
+            for closedByUser in [false, true] {
+                let f = TemporarySDKFixture()
+                let sdk = f.initialize(GravitySDK(apiKey: f.apiKey, section: f.section, gravityEventCallback: nil, productViewBuilder: nil, productFilter: nil, uiSettings: nil, inAppPreparation: InAppPreparation { c, _ in
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    return c
+                }, visibleImpressionStore: VisibleImpressionStore(fileURL: f.root.appendingPathComponent("file"))))
+                let (w, h) = window()
+                defer { w.isHidden = true; w.rootViewController = nil; withExtendedLifetime(f) {} }
+                let anchor = GravityAnchorView(selector: "tooltip-step")
+                anchor.frame = CGRect(x: 180, y: 300, width: 40, height: 40)
+                h.view.addSubview(anchor)
+                defer { anchor.removeFromSuperview() }
+                let variables = try JSONDecoder().decode(Variables.self, from: Data(#"{"tooltipConfig":{"autoDismissSeconds":0.3},"frameUI":{"container":{"style":{}}},"elements":[{"type":"text","text":"a"}]}"#.utf8))
+                let source = CampaignContent(contentId: "a", deliveryMethod: .tooltip, contentType: "native", step: nil, variables: variables)
+                let steps = campaign([source, snack("b", step: 1)])
+                let impression = sdk.makeModalImpressionSession(source, steps)
+                let tooltip = GravityTooltipPresentation(sdk: sdk, host: h,
+                    anchor: try XCTUnwrap(GravityAnchorRegistry.shared.registration(selector: anchor.selector)),
+                    content: source, campaign: steps, pageContext: page, valid: { true }, impressionSession: impression,
+                    visibleFrame: { _, _ in true }, didRemove: { _ in })
+                XCTAssertTrue(tooltip.attach())
+                sdk.onClickHandler(onClickModel: OnClickModel(action: .openStep, step: 1, closeOnClick: closeOnClick), content: source,
+                    campaign: steps, viewController: h, impressionSession: impression, sourcePresentation: tooltip.presentation,
+                    closeTrackedOnDismiss: true, dismissCallback: { tooltip.close() })
+                if closedByUser { tooltip.outsideTap(at: .zero); XCTAssertFalse(tooltip.presentation.isOpen) }
+                try await Task.sleep(nanoseconds: 700_000_000)
+                XCTAssertFalse(tooltip.presentation.isOpen, "the tooltip has expired")
+                try await Task.sleep(nanoseconds: 700_000_000)
+                XCTAssertEqual(h.children.compactMap { ($0 as? UIHostingController<GravitySnackbarContent>)?.rootView.content.contentId },
+                    closedByUser ? [] : ["b"], "closeOnClick=\(closeOnClick) closedByUser=\(closedByUser)")
+            }
+        }
+    }
+
     func testUnusableStep() async throws {
         let f = TemporarySDKFixture()
         let sdk = f.initialize()

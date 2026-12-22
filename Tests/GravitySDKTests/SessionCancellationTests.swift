@@ -32,4 +32,47 @@ final class SessionCancellationTests: XCTestCase {
         await getter.value
         await request.value
     }
+
+    /// Resuming a task waits for its running cancellation handler, and that handler takes the session lock.
+    @available(iOS 18.0, *)
+    func testEveryWaiterIsResumedOutsideTheLock() async throws {
+        for exit in ["finish", "cancel", "new user", "reset"] {
+            let state = SessionManager(storage: CancellationStorage())
+            let owner = try await state.beginRequest(customUser: nil, generation: state.generation)
+            let executor = ResumeObserver()
+            let waiter = Task(executorPreference: executor) {
+                _ = try? await state.beginRequest(customUser: nil, generation: state.generation)
+            }
+            while state.parkedRequestCount == 0 { try await Task.sleep(nanoseconds: 1_000_000) }
+            let resumed = TestRequestRecorder<Bool>()
+            executor.onResume = {
+                let lockIsFree = DispatchSemaphore(value: 0)
+                DispatchQueue.global().async { _ = state.generation; lockIsFree.signal() }
+                resumed.append(lockIsFree.wait(timeout: .now() + 1) == .success)
+            }
+            switch exit {
+            case "finish": state.finish(owner)
+            case "cancel": waiter.cancel()
+            case "new user": state.invalidate(previous: nil, next: "user")
+            default: try state.resetUser()
+            }
+            executor.onResume = nil
+            state.finish(owner)
+            waiter.cancel()
+            await waiter.value
+            XCTAssertEqual(resumed.values, [true], exit)
+        }
+    }
+}
+
+/// `CheckedContinuation.resume` enqueues the task on this executor before it returns.
+@available(iOS 18.0, *)
+private final class ResumeObserver: TaskExecutor, @unchecked Sendable {
+    private let queue = DispatchQueue(label: "resume-observer")
+    var onResume: (() -> Void)?
+    func enqueue(_ job: consuming ExecutorJob) {
+        onResume?()
+        let job = UnownedJob(job)
+        queue.async { job.runSynchronously(on: self.asUnownedTaskExecutor()) }
+    }
 }

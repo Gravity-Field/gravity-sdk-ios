@@ -101,6 +101,22 @@ import SwiftUI
         }
     }
 
+    func testContentOfTheNextUserDoesNotInheritTheCampaignHeight() async throws {
+        for uikit in [true, false] {
+            try await withPlacement(uikit: uikit) { server, update, height, loads in
+                let name = uikit ? "uikit" : "swiftui"
+                server.reset(content: self.response(height: 140))
+                update("/page", nil)
+                await self.wait("\(name) loaded: \(height())") { loads() == 1 && height() == 140 }
+                server.reset(content: self.response(height: nil))
+                GravitySDK.instance.setUser(userId: "next", sessionId: "session")
+                await self.wait("\(name) reloaded") { loads() == 2 }
+                // Without a campaign height UIKit needs `contentHeight`; SwiftUI measures the content.
+                await self.wait("\(name) height: \(height())") { uikit ? height() == 0 : (1..<140).contains(height()) }
+            }
+        }
+    }
+
     func testUIKitReservesTheHeightBeforeTheFirstRenderAndWhileDetached() async throws {
         let fixture = TemporarySDKFixture()
         let sdk = fixture.initialize()

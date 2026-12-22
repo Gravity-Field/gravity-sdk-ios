@@ -1773,6 +1773,7 @@ public class GravitySDK {
         weak var presentedController: UIViewController?
         var animationFinished = false
         var pendingCompletion: ((Bool) -> Void)?
+        var leavesLater = false
         // The next step continues this showing: replacing the current step is not a close.
         var replacedByStep = false
         let presentation = registerInApp(content, campaign, impressionSession: impressionSession,
@@ -1795,7 +1796,20 @@ public class GravitySDK {
 
         func finishDismiss() {
             animationFinished = true
-            if let complete = pendingCompletion {
+            // UIKit would dismiss an app screen presented meanwhile instead of this empty sheet:
+            // the sheet reports its close now and leaves once uncovered.
+            if let cover = presentedController?.presentedViewController, leavesLater || !(cover is GravityInAppHost) {
+                if !replacedByStep, let complete = pendingCompletion {
+                    pendingCompletion = nil
+                    leavesLater = true
+                    complete(true)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: finishDismiss)
+                return
+            }
+            if leavesLater {
+                presentedController?.dismiss(animated: false)
+            } else if let complete = pendingCompletion {
                 pendingCompletion = nil
                 guard let controller = presentedController, controller.presentingViewController != nil else {
                     complete(false); return

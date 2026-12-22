@@ -26,6 +26,28 @@ private final class InlineMemoryStorage: UserIdStorage {
         #expect(state.begin() != nil)
     }
 
+    @Test func userChangeDuringTheFirstLoadKeepsTheLoaderHeight() async throws {
+        let sessions = SessionManager(storage: InlineMemoryStorage())
+        let state = InlineContentState<String>(sessions: sessions)
+        state.appear()
+        let first = try #require(state.begin())
+        var reloads = 0
+        let observer = state.reloadRequested.sink { reloads += 1 }
+        defer { observer.cancel() }
+        sessions.invalidate(previous: nil, next: "user")
+        for _ in 0..<100 where reloads == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(reloads == 1)
+        #expect(state.height == nil, "a zero height hides the loader of the host")
+        #expect(state.isLoading)
+        let second = try #require(state.begin())
+        #expect(state.height == nil)
+        #expect(!state.complete(first, value: "anonymous", height: 10))
+        #expect(state.value == nil)
+        #expect(!state.complete(second, value: "user", height: 80))
+        #expect(state.value == "user")
+        #expect(state.height == 80)
+    }
+
     @Test func visibilityBelongsToAcceptedLoadAcrossTrackerRecreation() throws {
         let state = InlineContentState<String>(sessions: SessionManager(storage: InlineMemoryStorage()))
         state.appear()
@@ -158,21 +180,49 @@ private final class InlineMemoryStorage: UserIdStorage {
         #expect(!state.isLoading)
     }
 
-    @Test func identityChangeInvalidatesAlreadyRenderedContent() async throws {
+    @Test(arguments: [80, nil] as [CGFloat?])
+    func identityChangeInvalidatesAlreadyRenderedContent(nextHeight: CGFloat?) async throws {
         let sessions = SessionManager(storage: InlineMemoryStorage())
         let state = InlineContentState<String>(sessions: sessions)
         state.appear()
         let load = try #require(state.begin())
         state.complete(load, value: "previous-user", height: 120)
         #expect(state.value == "previous-user")
+        var heights = [CGFloat?]()
+        let observer = state.$height.dropFirst().sink { heights.append($0) }
+        defer { observer.cancel() }
         try sessions.restoreUserId("new")
         await drainMainQueue()
         #expect(state.value == nil)
         #expect(state.isLoading)
-        #expect(state.height == 0)
         let current = try #require(state.begin())
-        state.complete(current, value: "current-user", height: 80)
+        // The host may be changing its table in this very turn: the row waits for the new content.
+        #expect(heights.isEmpty)
+        state.complete(current, value: "current-user", height: nextHeight)
         #expect(state.value == "current-user")
+        #expect(heights == [nextHeight])
+    }
+
+    @Test func signInKeepsTheFirstAnonymousRequestThatNamesTheDevice() async throws {
+        // An answer to another request, such as a view, names the device without the placement.
+        for (named, content) in [(false, true), (true, true), (false, false)] {
+            let storage = InlineMemoryStorage()
+            if named { try storage.setUserId("device") }
+            let sessions = SessionManager(storage: storage)
+            let state = InlineContentState<String>(sessions: sessions)
+            state.appear()
+            let load = try #require(state.begin())
+            let request = try await sessions.beginRequest(customUser: nil, generation: sessions.generation,
+                raisedIdentity: sessions.snapshot(customUser: nil), preserveSnapshot: content)
+            let task = Task<Void, Never> { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+            defer { task.cancel() }
+            state.attach(task, to: load)
+            sessions.invalidate(previous: nil, next: "user")
+            await drainMainQueue()
+            #expect(task.isCancelled == (named || !content))
+            #expect(state.begin() != nil)
+            sessions.finish(request)
+        }
     }
 
     @Test func staleIdentityCannotConsumeImpressionsBeforeUiInvalidation() throws {
