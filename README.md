@@ -14,6 +14,7 @@
 - [📈 Взаимодействие](#взаимодействие)
 - [🧩 Получение контента](#получение-контента)
 - [🖼️ Отображение контента](#отображение-контента)
+- [🧱 Inline-контент](#inline-контент)
 - [❗ Обработка ошибок](#обработка-ошибок)
 
 ## Возможности
@@ -42,7 +43,7 @@ https://github.com/Gravity-Field/gravity-sdk-ios.git
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Gravity-Field/gravity-sdk-ios.git", from: "1.5.0")
+    .package(url: "https://github.com/Gravity-Field/gravity-sdk-ios.git", from: "1.6.0")
 ]
 ```
 
@@ -77,16 +78,22 @@ GravitySDK.initialize(
     apiKey: String,
     section: String,
     gravityEventCallback: GravityEventCallback? = nil,
+    gravityContentCallback: GravityContentCallback? = nil,
     productViewBuilder: ProductViewBuilder? = nil,
     productFilter: ProductFilter? = nil,
+    uiSettings: UISettings? = nil,
     logLevel: LogLevel = .error,
+    inAppPreparation: InAppPreparation? = nil
 )
 ```
 
 - `productViewBuilder` — кастомная отрисовка карточек продуктов
 - `gravityEventCallback` — колбэк, вызываемый при трекинге событий
+- `gravityContentCallback` — колбэк с контентом кампании для приложений, которые рисуют его сами. Вызывается в главном потоке с тем же ответом, что возвращают `trackViewNoShow`, `triggerEventNoShow`, `getContentBySelectorWithDetails` и `getContentByCampaignIdWithDetails`
 - `productFilter` — фильтр продуктов
+- `uiSettings` — шрифт текстов SDK, например `UISettings(fontName: "Inter-Regular")`
 - `logLevel` — уровень логирования SDK. По умолчанию `.error` — видны только ошибки
+- `inAppPreparation` — [подготовка in-app перед показом](#подготовка-in-app-перед-показом)
 
 ## ProductViewBuilder — кастомизация отображения продуктов
 
@@ -148,8 +155,11 @@ AddToCartEvent(
 
 ```swift
 GravitySDK.instance.sendContentEngagement(engagement: ContentImpressionEngagement(...))
+GravitySDK.instance.sendContentEngagement(engagement: ContentClickEngagement(content: content, campaign: campaign))
 GravitySDK.instance.sendProductEngagement(engagement: ProductClickEngagement(...))
 ```
+
+`ContentClickEngagement` — клик по контенту, который приложение отрисовало само. Не отправляйте его для контента, который рисует SDK: такие клики SDK учитывает сам, и клик посчитается дважды.
 
 ## Получение контента
 
@@ -195,6 +205,32 @@ GravitySDK.instance.sendContentEngagement(
 
 Отображение контента происходит автоматически после вызова одного из методов: `trackView`
 или `triggerEvent`
+
+## Inline-контент
+
+`GravityInlineView` (UIKit) и `GravityInlineSwiftUIView` (SwiftUI) показывают контент кампании прямо на экране приложения:
+
+```swift
+// UIKit
+let inlineView = GravityInlineView(selector: "homepage-banner")
+inlineView.placeholderId = "top"            // какой плейсхолдер кампании показать
+inlineView.contentHeight = 140              // своя высота вместо высоты из кампании
+inlineView.onLoaded = { /* контент загружен */ }
+inlineView.initialize(pageContext: pageContext)
+
+// SwiftUI
+var inline = GravityInlineSwiftUIView(
+    selector: "homepage-banner",
+    pageContext: pageContext,
+    placeholderId: "top"
+)
+inline.contentHeight = 140
+inline.onLoaded = { /* контент загружен */ }
+```
+
+- `placeholderId`, `contentHeight` и `onLoaded` необязательны.
+- Своя высота занята и во время загрузки. Если контента нет, блок сворачивается.
+- При смене пользователя блок загружает контент заново.
 
 ## Обработка ошибок
 
@@ -249,16 +285,16 @@ let preparation = InAppPreparation(timeout: 5) { content, campaign in
 Порядок: `/choose` → существующий синхронный `productFilter` → content-loaded tracking → задержка кампании → `inAppPreparation` → повторная проверка возможности показа → UI и impression-события. Обработчик применяется к автоматическому показу после `trackView`/`triggerEvent`, а также при `open_step`. Получение через `getContentBy*` и inline-виджеты сохраняют прежнее поведение.
 
 - Без обработчика нет ожидания API. Для других кампаний верните исходный `content`.
-- `filteringProducts` сохраняет исходные слоты, порядок, tracking-данные и метаданные; пустой результат возвращает `nil`. Пустые блоки в других кампаниях не запрещены.
+- `filteringProducts` сохраняет исходные слоты, порядок, tracking-данные и метаданные; пустой результат возвращает `nil`. Кампанию, в которой показывать нечего (например, только пустой блок товаров), SDK пропускает и без обработчика.
 - Таймаут по умолчанию — 5 секунд. Ошибка, таймаут или некорректный timeout (не положительный, не конечный либо больше часа) пропускают in-app. Используйте отменяемый async API; не блокируйте поток.
 - После ожидания проверяются экран, presentation lock и ревизия пользователя. `setUser` и `lockPresentation` инвалидируют ожидающий показ, даже если затем восстановлено прежнее состояние. При навигации внутри одного контроллера блокируйте показ через `lockPresentation`. После разблокировки нужен новый view/trigger.
 - Пропущенный in-app не отправляет impression/visible impression; content-loaded сохраняет семантику загрузки. Удалённые слоты не монтируются. В своём builder отправляйте клик через `sendProductEngagement`.
 - Используйте recently purchased без fallback на непокупавшиеся товары. Правила доставки/отмены/возврата проверяет API eligibility. Запрашивайте кандидатов с запасом: SDK не восполняет удалённые товары.
-- Перед запуском проверьте пользователя в `/choose` (отдельное исправление EGO-246). Клиентский статус отзывов должен принадлежать текущему аккаунту.
+- Перед запуском проверьте пользователя в `/choose`. Клиентский статус отзывов должен принадлежать текущему аккаунту.
 
 ## Закрытие in-app из обычного ProductViewBuilder
 
-Публичный `dismissInApp(contentId:completion:)` закрывает только показанный SDK in-app с указанным `contentId`: modal, bottom sheet, full screen или snackbar. Inline-реквиджеты не закрываются. Тип и сигнатура `ProductViewBuilder` не меняются.
+Публичный `dismissInApp(contentId:completion:)` закрывает только показанный SDK in-app с указанным `contentId`: modal, bottom sheet, full screen, snackbar или tooltip. Inline-контент не закрывается. Тип и сигнатура `ProductViewBuilder` не меняются.
 
 В обработчике кнопки сначала отправьте product click, затем запросите закрытие:
 
@@ -270,6 +306,6 @@ GravitySDK.instance.dismissInApp(contentId: content.contentId) { dismissed in
 }
 ```
 
-При успешном закрытии completion вызывается на UI-потоке после анимации и удаления in-app с результатом `true`. Если контент не показан, уже закрывается/закрыт или отсутствует, completion получает `false` без ожидания закрытия. При повторном клике пока идёт закрытие возвращается `false`, чтобы не открывать форму дважды. Close-событие отправляет SDK один раз; вручную отправлять его не нужно. Если нужен переход и при отсутствии in-app, обработайте `false` в своей навигации.
+При успешном закрытии completion вызывается на UI-потоке после анимации и удаления in-app с результатом `true`. Если контент не показан, уже закрывается/закрыт, отсутствует или накрыт экраном приложения, completion получает `false` без ожидания закрытия. При повторном клике пока идёт закрытие возвращается `false`, чтобы не открывать форму дважды. Close-событие отправляет SDK один раз; вручную отправлять его не нужно. Если нужен переход и при отсутствии in-app, обработайте `false` в своей навигации.
 
 Метод сам не отправляет product click. Кнопку отзывов по-прежнему выбирайте по кампании и используйте текущий builder для обычных рекомендаций.

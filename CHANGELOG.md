@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+- Added `ContentClickEngagement` to report clicks on content rendered by the app.
+- Added `gravityContentCallback` to `initialize()`: it receives the campaign content returned by the `…NoShow` and `…WithDetails` methods.
+- Added `placeholderId`, `contentHeight` and `onLoaded` to `GravityInlineView` and `GravityInlineSwiftUIView`.
+- Added the bottom sheet drag handle configured in the campaign.
+- Added a loading indicator for campaign images.
+- Spacers in campaigns now share free height according to their weight.
+- Inline content already on screen is now reloaded when the user changes.
+- Campaigns without displayable content are now skipped, and a campaign window no longer opens over another one.
+- Improved delivery of impressions and handling of URLs with special characters.
+- Fixed closing of campaign windows when the next step cannot be shown and when the app opens its own screen from a bottom sheet.
+- Fixed rare hangs when content requests are cancelled.
+
 ## 1.5.0
 
 - Added tooltip support (new `DeliveryMethod.tooltip` value).
