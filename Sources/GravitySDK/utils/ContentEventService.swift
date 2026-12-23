@@ -81,13 +81,15 @@ internal class ContentEventService {
 
     /// One attempt per opening. Host/custom visibility notifications survive missing URLs
     /// and persistence failure; a network WRIMP still requires successful persistence first.
+    /// `notifies` is false for a variation that is empty on purpose: nothing has appeared.
     func sendModalVisibleImpression(
         _ content: CampaignContent, _ campaign: Campaign, sdk: GravitySDK,
-        openingId: UUID, scope: String, trackingApiKey: String? = nil
+        openingId: UUID, scope: String, trackingApiKey: String? = nil, notifies: Bool = true
     ) -> Bool {
         // Appearance keeps the bounded EGO-248 fence even without a durable WRIMP.
         sdk.presentationGate.visible(contentId: content.contentId)
         func notifyAppearance() {
+            guard notifies else { return }
             sdk.callbackTrackingEvent(ContentVisibleImpressionEvent(content: content, campaign: campaign))
             if let custom = content.variables?.onVisibleImpression, custom.action != .visibleImpression {
                 trackEngagement(contentAction: custom, content: content, apiKey: trackingApiKey)

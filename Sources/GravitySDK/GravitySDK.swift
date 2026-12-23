@@ -53,6 +53,7 @@ public class GravitySDK {
     @MainActor internal var queuedTooltipContents: [String] { pendingTooltips.map { $0.content.contentId } }
     @MainActor internal var pendingTooltipBudget: TimeInterval? { pendingTooltipAnchors.values.first?.remainingBudget }
     internal var campaignDelayTiming = CampaignDelayTiming()
+    internal var windowActivity: @MainActor (UIWindow) -> (app: Bool, scene: Bool) = ModalFrameProbe.currentActivity
     private let offlineEventQueueLock = NSLock()
     private var _offlineEventQueue: OfflineEventQueue?
     /// The `/event` queue of this API key and section, opened on first use. The SDK before
@@ -1190,7 +1191,12 @@ public class GravitySDK {
                 )
             else { continue }
 
-            let selected = result.prioritizingCampaign(campaignId.campaignId) { self.inAppPreparation != nil || $0.canRenderInApp() }
+            // A later variation must not replace the first one when that is empty on purpose.
+            let isEmptyOnPurpose = result.campaignLocation(campaignId.campaignId) { _ in false }
+                .map { result.data[$0.campaign].payload[$0.variation].isEmptyOnPurpose } ?? false
+            let selected = result.prioritizingCampaign(campaignId.campaignId) {
+                !isEmptyOnPurpose && (self.inAppPreparation != nil || $0.canRenderInApp())
+            }
             guard let campaign = selected.data.first,
                 let payload = campaign.payload.first
             else {
@@ -1206,7 +1212,7 @@ public class GravitySDK {
             await sendContentLoaded(selected)
             guard repository.sessionManager.isCurrent(identityGeneration) else { continue }
 
-            guard inAppPreparation != nil || content.hasRenderableElements else {
+            guard isEmptyOnPurpose || inAppPreparation != nil || content.hasRenderableElements else {
                 // Empty roots release their reservation through defer without waiting or showing.
                 // Invalidated automatic requests must still stop before selecting another candidate.
                 try Task.checkCancellation()
@@ -1256,11 +1262,14 @@ public class GravitySDK {
             try Task.checkCancellation()
             shown = await prepareAndShowBackendContent(
                 targetViewController, content, campaign, revision: revision,
-                reservation: reservation, contentIds: payload.contents.map { $0.contentId }, pageContext: pageContext,
+                reservation: reservation, isEmptyOnPurpose: isEmptyOnPurpose,
+                contentIds: payload.contents.map { $0.contentId }, pageContext: pageContext,
                 // Age is accepted before preparation; identity must remain valid throughout it.
                 isValid: { self.repository.sessionManager.isCurrent(identityGeneration) }
             )
             if shown { return }
+            // An inactive app keeps the empty variation for the next entry instead of opening another campaign.
+            if isEmptyOnPurpose, !(await isForegroundActive(targetViewController)) { return }
             // Delay and preparation of a rejected candidate do not age the next candidate.
             let presentationWait = presentationTiming.now() - budgetPausedAt
             if presentationWait > 0 { startedAt += presentationWait }
@@ -1282,6 +1291,7 @@ public class GravitySDK {
         _ campaign: Campaign,
         revision: UInt64,
         reservation: InAppPresentationGate.Reservation? = nil,
+        isEmptyOnPurpose: Bool = false,
         contentIds: [String] = [],
         pageContext: PageContext? = nil,
         formSession: FormSession? = nil,
@@ -1292,7 +1302,7 @@ public class GravitySDK {
     ) async -> Bool {
         guard isValid(), canPresent(viewController, revision: revision) else { return false }
 
-        guard let prepared = await Self.resolvedContent(content, campaign, preparation: inAppPreparation) else {
+        guard let prepared = await Self.resolvedContent(content, campaign, preparation: isEmptyOnPurpose ? nil : inAppPreparation) else {
             GravityLogger.i(prefix: Self.TAG, "In-app preparation skipped content \(content.contentId)")
             return false
         }
@@ -1308,6 +1318,11 @@ public class GravitySDK {
             if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return false }
             return presentationGate.present(reservation, contentIds: contentIds + [prepared.contentId]) {
                 guard isValid() else { return false }
+                if isEmptyOnPurpose {
+                    // Counted when a window would have opened. No window is left to wait for an inactive app.
+                    return self.isForegroundActive(viewController) && self.contentEventService.sendModalVisibleImpression(
+                        prepared, campaign, sdk: self, openingId: UUID(), scope: self.impressionScope, notifies: false)
+                }
                 return self.showBackendContent(viewController, prepared, campaign, impressionSession: impressionSession, item: item,
                     pageContext: pageContext, formSession: formSession, formOwner: formOwner, bindingContent: content)
             }
@@ -2293,6 +2308,12 @@ public class GravitySDK {
         viewController.view.window != nil
             && !viewController.isBeingDismissed
             && !viewController.isMovingFromParent
+    }
+
+    @MainActor private func isForegroundActive(_ viewController: UIViewController) -> Bool {
+        guard let window = viewController.view.window else { return false }
+        let activity = windowActivity(window)
+        return activity.app && activity.scene
     }
 
     @MainActor private func getTopViewController() -> UIViewController? {

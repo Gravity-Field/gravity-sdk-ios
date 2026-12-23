@@ -6,6 +6,8 @@ public struct CampaignVariation: Decodable {
     public let variationId: String
     public let decisionId: String
     public let contents: [CampaignContent]
+    /// A malformed content was dropped: the rest is not all that the server sent.
+    internal var hasDroppedContents = false
     
     public init(
         campaignId: String,
@@ -32,5 +34,6 @@ public struct CampaignVariation: Decodable {
         variationId = try container.decode(String.self, forKey: .variationId)
         decisionId = try container.decode(String.self, forKey: .decisionId)
         contents = try container.decodeValidArray(CampaignContent.self, forKey: .contents, unit: "content")
+        hasDroppedContents = try container.nestedUnkeyedContainer(forKey: .contents).count != contents.count
     }
 }

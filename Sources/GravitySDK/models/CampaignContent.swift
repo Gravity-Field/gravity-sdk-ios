@@ -105,3 +105,22 @@ public struct CampaignContent: Decodable {
         variables?.raw ?? [:]
     }
 }
+
+extension CampaignVariation {
+    /// The server sent an in-app without content on purpose, e.g. for a control group.
+    /// Damaged content and content that the app may draw itself do not count.
+    internal var isEmptyOnPurpose: Bool {
+        guard contents.count == 1, !hasDroppedContents, let content = contents.first, content.step == nil,
+              [.modal, .bottomSheet, .fullScreen, .snackBar].contains(content.deliveryMethod),
+              let variables = content.variables, variables.elements?.isEmpty != false,
+              variables.raw.keys.allSatisfy({ Variables.CodingKeys(stringValue: $0) != nil }),
+              content.products == nil, content.items == nil,
+              // A frame of a wrong type may be dropped at decoding.
+              (variables.raw["frameUI"] ?? .null) == .null || variables.frameUI != nil,
+              content.events?.first(where: { $0.type == .visibleImpression })?.urls
+                  .contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) == true else { return false }
+        // The typed style drops an image of a wrong type.
+        let image = variables.raw["frameUI"]?["container"]?["style"]?["backgroundImage"] ?? .null
+        return image == .null || image.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true
+    }
+}

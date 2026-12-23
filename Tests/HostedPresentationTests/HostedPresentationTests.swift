@@ -715,6 +715,7 @@ import UIKit
                 for next in methods + [.snackBar] { await single(root, server, open: open, next: next) }
             }
             for next in methods { await snackbarOpen(root, server, next: next) }
+            await emptyVariation(root, server)
         }
         if mode == "all" || mode == "tooltip" {
             await tooltipCover(root, server)
