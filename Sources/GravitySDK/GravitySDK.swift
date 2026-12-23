@@ -1193,7 +1193,7 @@ public class GravitySDK {
 
             // A later variation must not replace the first one when that is empty on purpose.
             let isEmptyOnPurpose = result.campaignLocation(campaignId.campaignId) { _ in false }
-                .map { result.data[$0.campaign].payload[$0.variation].isEmptyOnPurpose } ?? false
+                .map { result.data[$0.campaign].payload[$0.variation].isEmptyOnPurpose(selector: result.data[$0.campaign].selector) } ?? false
             let selected = result.prioritizingCampaign(campaignId.campaignId) {
                 !isEmptyOnPurpose && (self.inAppPreparation != nil || $0.canRenderInApp())
             }
@@ -1315,7 +1315,9 @@ public class GravitySDK {
             guard !inAppPresentations.blocksTooltips, !(viewController is GravityInAppHost),
                   !viewController.isBeingPresented, viewController.presentedViewController == nil,
                   prepared.deliveryMethod != .snackBar || !inAppPresentations.containsOpen else { return false }
-            if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod), activeTooltipScope?.hasOwners == true { return false }
+            // An empty variation without a type is checked like a modal.
+            if [.modal, .bottomSheet, .fullScreen].contains(prepared.deliveryMethod) || (isEmptyOnPurpose && prepared.hasNoType),
+               activeTooltipScope?.hasOwners == true { return false }
             return presentationGate.present(reservation, contentIds: contentIds + [prepared.contentId]) {
                 guard isValid() else { return false }
                 if isEmptyOnPurpose {

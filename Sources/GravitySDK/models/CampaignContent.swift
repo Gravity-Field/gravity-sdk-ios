@@ -8,6 +8,8 @@ public struct CampaignContent: Decodable {
     public let contentType: String
     public let step: Int?
     internal var placeholderId: String?
+    /// An empty delivery method and no placeholder: a control group without a chosen type.
+    internal var hasNoType = false
     public let variables: Variables?
     public let products: Products?
     public let items: [Item]?
@@ -52,6 +54,8 @@ public struct CampaignContent: Decodable {
         contentType = try container.decode(String.self, forKey: .contentType)
         step = try container.decodeResponseIntegerIfPresent(forKey: .step)
         placeholderId = (try? container.decodeIfPresent(String.self, forKey: .placeholderId)) ?? nil
+        hasNoType = (try? container.decode(String.self, forKey: .deliveryMethod)) == ""
+            && (try? container.decodeNil(forKey: .placeholderId)) != false
         variables = try container.decodeIfPresent(Variables.self, forKey: .variables)
         products = try container.decodeIfPresent(Products.self, forKey: .products)
         custom = try container.decodeIfPresent(CustomModel.self, forKey: .custom)
@@ -109,16 +113,22 @@ public struct CampaignContent: Decodable {
 extension CampaignVariation {
     /// The server sent an in-app without content on purpose, e.g. for a control group.
     /// Damaged content and content that the app may draw itself do not count.
-    internal var isEmptyOnPurpose: Bool {
+    internal func isEmptyOnPurpose(selector: String?) -> Bool {
         guard contents.count == 1, !hasDroppedContents, let content = contents.first, content.step == nil,
-              [.modal, .bottomSheet, .fullScreen, .snackBar].contains(content.deliveryMethod),
-              let variables = content.variables, variables.elements?.isEmpty != false,
-              variables.raw.keys.allSatisfy({ Variables.CodingKeys(stringValue: $0) != nil }),
               content.products == nil, content.items == nil,
-              // A frame of a wrong type may be dropped at decoding.
-              (variables.raw["frameUI"] ?? .null) == .null || variables.frameUI != nil,
               content.events?.first(where: { $0.type == .visibleImpression })?.urls
                   .contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) == true else { return false }
+        let isInApp = [.modal, .bottomSheet, .fullScreen, .snackBar].contains(content.deliveryMethod)
+        guard let variables = content.variables else {
+            // The server drops empty variables and keeps their text in `custom`.
+            // A selector or a placeholder means an inline campaign.
+            return (isInApp || (content.hasNoType && selector == nil))
+                && ["", "{}"].contains((content.custom?.json ?? "").filter { !$0.isWhitespace })
+        }
+        guard isInApp, variables.elements?.isEmpty != false,
+              variables.raw.keys.allSatisfy({ Variables.CodingKeys(stringValue: $0) != nil }),
+              // A frame of a wrong type may be dropped at decoding.
+              (variables.raw["frameUI"] ?? .null) == .null || variables.frameUI != nil else { return false }
         // The typed style drops an image of a wrong type.
         let image = variables.raw["frameUI"]?["container"]?["style"]?["backgroundImage"] ?? .null
         return image == .null || image.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true

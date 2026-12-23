@@ -10,6 +10,59 @@ final class EmptyVariationImpressionTests: XCTestCase {
         "cornerRadius": 12, "padding": ["top": 16, "bottom": 16, "left": 16, "right": 16]]]]
     private static let text: [String: Any] = ["elements": [["type": "text", "text": "Hello"]]]
 
+    // Contents as the server sends them; the harness adds the identifier and the events.
+    private static let emptyJSON = #""deliveryMethod":"bottom_sheet","contentType":"native","custom":{"json":"{}"}"#
+    private static let withoutType = #""deliveryMethod":"","contentType":"native""#
+    private static let onlyAction = #""deliveryMethod":"bottom_sheet","contentType":"native","variables":{"onVisibleImpression":{"action":"visible_impression"}},"#
+        + #""custom":{"json":"{\n  \"onVisibleImpression\": {\n    \"action\": \"visible_impression\"\n  }\n}"}"#
+    private static let drawnByApp = #""deliveryMethod":"modal","contentType":"banner","variables":{"custom":"json","color_name":"blue"},"#
+        + #""custom":{"json":"{\r\n  \"custom\": \"json\",\r\n  \"color_name\": \"blue\"\r\n}"}"#
+
+    @MainActor func testServerAnswersOfEmptyVariationsSendOneImpression() async throws {
+        for (name, content, event) in [("empty JSON", Self.emptyJSON, false), ("empty JSON", Self.emptyJSON, true),
+                                       ("without a type", Self.withoutType, false), ("without a type", Self.withoutType, true),
+                                       ("only an action", Self.onlyAction, false)] {
+            let harness = try await EmptyVariationHarness()
+            defer { harness.close() }
+            try harness.answer(content)
+            await harness.assertOneImpression("\(name), event=\(event)", event: event)
+        }
+    }
+
+    @MainActor func testServerAnswerDrawnByTheAppIsStillSkipped() async throws {
+        let harness = try await EmptyVariationHarness()
+        defer { harness.close() }
+        try harness.answer(Self.drawnByApp, selector: "s")
+        await harness.assertNextCampaignShown("drawn by the app")
+    }
+
+    @MainActor func testContentWithoutVariablesSendsOneImpression() async throws {
+        let cases = [
+            ("no custom", #""deliveryMethod":"modal""#),
+            ("null variables and custom", #""deliveryMethod":"fullscreen","variables":null,"custom":null"#),
+            ("no JSON text", #""deliveryMethod":"snackbar","custom":{}"#),
+            ("null JSON text", #""deliveryMethod":"modal","custom":{"json":null}"#),
+            ("blank JSON text", #""deliveryMethod":"modal","custom":{"json":" \n"}"#),
+            ("spaces in empty JSON", #""deliveryMethod":"modal","custom":{"json":" {\r\n\t} "}"#),
+            ("no type, empty JSON", #""deliveryMethod":"","placeholderId":null,"custom":{"json":"{}"}"#),
+        ]
+        for (name, content) in cases {
+            let harness = try await EmptyVariationHarness()
+            defer { harness.close() }
+            try harness.answer(#""contentType":"native","# + content)
+            await harness.assertOneImpression(name)
+        }
+    }
+
+    @MainActor func testVariationWithoutTypeInACampaignWithSelectorIsStillSkipped() async throws {
+        for selector in ["s", ""] {
+            let harness = try await EmptyVariationHarness()
+            defer { harness.close() }
+            try harness.answer(Self.withoutType, selector: selector)
+            await harness.assertNextCampaignShown("selector '\(selector)'")
+        }
+    }
+
     @MainActor func testEveryEmptyShapeSendsOneImpressionWithoutWindow() async throws {
         let shapes: [(String, [String: Any])] = [
             ("{}", [:]),
@@ -25,12 +78,7 @@ final class EmptyVariationImpressionTests: XCTestCase {
             let harness = try await EmptyVariationHarness()
             defer { harness.close() }
             harness.contents["A"] = [harness.content("A", variables: variables, method: method)]
-            await harness.run(event: event)
-            await harness.deliver()
-            XCTAssertEqual(harness.engagements, ["GET /visible/A"], label)
-            XCTAssertEqual(harness.choices, ["A"], "The opportunity is used: " + label)
-            XCTAssertFalse(harness.hasWindow, label)
-            XCTAssertEqual(harness.callbacks.values, ["ContentLoadEvent:A"], label)
+            await harness.assertOneImpression(label, event: event)
         }
     }
 
@@ -158,11 +206,12 @@ final class EmptyVariationImpressionTests: XCTestCase {
 
     @MainActor func testOpenInAppBlocksTheImpressionAsItBlocksAWindow() async throws {
         for (open, method, sends) in [(DeliveryMethod.modal, "bottom_sheet", false), (.modal, "snackbar", false),
-                                      (.snackBar, "snackbar", false), (.snackBar, "bottom_sheet", true)] {
+                                      (.snackBar, "snackbar", false), (.snackBar, "bottom_sheet", true),
+                                      (.modal, "", false), (.snackBar, "", true)] {
             let label = "\(open) then \(method)"
             let harness = try await EmptyVariationHarness(lower: false)
             defer { harness.close() }
-            harness.contents["A"] = [harness.content("A", variables: [:], method: method)]
+            harness.contents["A"] = [harness.content("A", variables: method.isEmpty ? nil : [String: Any](), method: method)]
             let shown = harness.sdk.registerInApp(CampaignContent(contentId: "open", deliveryMethod: open, contentType: "native", step: nil),
                 Campaign(), performDismiss: { $0(true) })
             await harness.run()
@@ -173,6 +222,24 @@ final class EmptyVariationImpressionTests: XCTestCase {
                 await harness.assertNothingSent(label)
             }
             shown.close()
+        }
+    }
+
+    @MainActor func testOpenTooltipBlocksTheImpressionAsItBlocksAModal() async throws {
+        for method in ["modal", ""] {
+            let harness = try await EmptyVariationHarness(lower: false)
+            defer { harness.close() }
+            harness.contents["A"] = [harness.content("A", variables: nil, method: method)]
+            let scope = TooltipPresentationScope(gate: harness.sdk.presentationGate, contentId: "tooltip", valid: { true }), id = UUID()
+            scope.attach(id)
+            harness.sdk.tooltipAttached(InAppPresentation(performDismiss: { $0(true) }) { _ in },
+                content: CampaignContent(contentId: "tooltip", deliveryMethod: .tooltip, contentType: "native", step: nil), scope: scope)
+            await harness.run()
+            await harness.assertNothingSent("tooltip then '\(method)'")
+            scope.detach(id)
+            await harness.run()
+            await harness.deliver()
+            XCTAssertEqual(harness.engagements, ["GET /visible/A"], "closed tooltip then '\(method)'")
         }
     }
 
@@ -190,14 +257,34 @@ final class EmptyVariationImpressionTests: XCTestCase {
         func background(_ image: Any) -> Change {
             variables(["frameUI": ["container": ["style": ["backgroundImage": image]]], "elements": [Any]()])
         }
+        /// Content without variables, with the given delivery method and other fields.
+        func bare(_ method: Any?, _ fields: [String: Any] = [:]) -> Change {
+            { $0["variables"] = nil; $0["deliveryMethod"] = method; $0.merge(fields) { $1 } }
+        }
         let cases: [(String, Change)] = [
             ("unknown element types only", variables(["elements": [["type": "future-element"]]])),
             ("null element", variables(["elements": [NSNull()]])),
             ("products container without products", variables(["elements": [["type": "productsContainer"]]])),
             ("elements of a wrong type", variables(["elements": "broken"])),
-            ("variables missing", variables(nil)),
-            ("variables null", variables(NSNull())),
             ("variables of a wrong type", variables("{}")),
+            ("variables of a wrong type, no type", { $0["variables"] = [Any](); $0["deliveryMethod"] = "" }),
+            ("no type with variables", { $0["deliveryMethod"] = "" }),
+            ("no type with a placeholder", bare("", ["placeholderId": "p"])),
+            ("no type with a placeholder of a wrong type", bare("", ["placeholderId": 1])),
+            ("no type with JSON", bare("", ["custom": ["json": "{\"a\":1}"]])),
+            ("blank delivery method without variables", bare(" ")),
+            ("unknown delivery method without variables", bare("future-method")),
+            ("null delivery method without variables", bare(NSNull())),
+            ("no delivery method without variables", bare(nil)),
+            ("inline without variables", bare("inline")),
+            ("tooltip without variables", bare("tooltip")),
+            ("JSON with a key", bare("bottom_sheet", ["custom": ["json": "{\"a\":1}"]])),
+            ("broken JSON", bare("bottom_sheet", ["custom": ["json": "broken"]])),
+            ("JSON array", bare("bottom_sheet", ["custom": ["json": "[]"]])),
+            ("JSON of a wrong type", bare("bottom_sheet", ["custom": ["json": [String: Any]()]])),
+            ("custom of a wrong type", bare("bottom_sheet", ["custom": "{}"])),
+            ("no impression URL without variables", bare("bottom_sheet", ["events": [Any]()])),
+            ("products without variables", bare("bottom_sheet", ["products": ["strategyId": "s", "fallback": false, "slots": [Any]()] as [String: Any]])),
             ("unknown key", variables(["onVisibleImpression": Self.visible, "title": "Drawn by the app"])),
             ("background image without height", background("http://127.0.0.1/picture")),
             ("background image of a wrong type", background(["url": "http://127.0.0.1/picture"])),
@@ -279,6 +366,15 @@ final class EmptyVariationImpressionTests: XCTestCase {
     /// Contents of the first and of a second variation of a campaign.
     var contents: [String: [[String: Any]]] { get { answers.contents } set { answers.contents = newValue } }
     var later: [String: [[String: Any]]] { get { answers.later } set { answers.later = newValue } }
+    /// The whole campaign A as the server sends it, instead of `contents`.
+    func answer(_ content: String, selector: String? = nil) throws {
+        let events = ["visible_impression", "click", "follow_url", "follow_deeplink", "request_push"].map {
+            #"{"type":"\#($0)","urls":["\#(server.url)/\#($0 == "visible_impression" ? "visible" : "click")/A"]}"#
+        }.joined(separator: ",")
+        let campaign = #"{\#(selector.map { #""selector":"\#($0)","# } ?? "")"payload":[{"campaignId":"A","experienceId":"e","variationId":"v","decisionId":"d","testId":"t","#
+            + #""contents":[{"contentId":"A",\#(content),"events":[\#(events)]}]}]}"#
+        answers.campaign = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(campaign.utf8)) as? [String: Any])
+    }
     var visibleStatus: Int { get { answers.visibleStatus } set { answers.visibleStatus = newValue } }
     /// Added to the age of the content.
     var age: TimeInterval { get { answers.age } set { answers.age = newValue } }
@@ -291,10 +387,11 @@ final class EmptyVariationImpressionTests: XCTestCase {
     /// Read on the server queue and written by the test.
     private final class Answers: @unchecked Sendable {
         private let lock = NSLock()
-        private var state: (contents: [String: [[String: Any]]], later: [String: [[String: Any]]], status: Int, age: TimeInterval) = ([:], [:], 200, 0)
+        private var state: (contents: [String: [[String: Any]]], later: [String: [[String: Any]]], campaign: [String: Any]?, status: Int, age: TimeInterval) = ([:], [:], nil, 200, 0)
         private func locked<T>(_ body: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return body() }
         var contents: [String: [[String: Any]]] { get { locked { state.contents } } set { locked { state.contents = newValue } } }
         var later: [String: [[String: Any]]] { get { locked { state.later } } set { locked { state.later = newValue } } }
+        var campaign: [String: Any]? { get { locked { state.campaign } } set { locked { state.campaign = newValue } } }
         var visibleStatus: Int { get { locked { state.status } } set { locked { state.status = newValue } } }
         var age: TimeInterval { get { locked { state.age } } set { locked { state.age = newValue } } }
     }
@@ -328,6 +425,7 @@ final class EmptyVariationImpressionTests: XCTestCase {
             if request.path == "/visit" || request.path == "/event" { return .init(json: ["campaigns": campaigns]) }
             guard request.path == "/choose" else { return .init(json: [:], status: answers.visibleStatus) }
             let id = (request.body["data"] as? [[String: Any]])?.first?["campaignId"] as? String ?? "invalid"
+            if id == "A", let campaign = answers.campaign { return .init(json: ["data": [campaign]]) }
             let variations = [answers.contents[id], answers.later[id]].compactMap { $0 }.enumerated().map { index, contents in
                 ["campaignId": id, "experienceId": "e", "variationId": "v\(index)", "decisionId": "d", "contents": contents] as [String: Any]
             }
@@ -366,6 +464,16 @@ final class EmptyVariationImpressionTests: XCTestCase {
         XCTAssertEqual(sdk.visibleImpressionDelivery.store?.entries.count, 0, label, line: line)
         XCTAssertFalse(engagements.contains("GET /visible/A") || engagements.contains("GET /visible/A2"), label, line: line)
         if free { XCTAssertTrue(isFree, "Reservation is released: " + label, line: line) }
+    }
+
+    /// The only impression, without a window; the opportunity is used.
+    func assertOneImpression(_ label: String, event: Bool = false, line: UInt = #line) async {
+        await run(event: event)
+        await deliver()
+        XCTAssertEqual(engagements, ["GET /visible/A"], label, line: line)
+        XCTAssertEqual(choices, ["A"], label, line: line)
+        XCTAssertFalse(hasWindow, label, line: line)
+        XCTAssertEqual(callbacks.values, ["ContentLoadEvent:A"], label, line: line)
     }
 
     func assertNextCampaignShown(_ label: String, line: UInt = #line) async {
